@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { branchLinkLabel, squareTitle, branchDesignation } from "../lib/tree";
+import { branchLinkParts, viewerTitle } from "../lib/tree";
 import type { ProjectFile } from "../lib/types";
 import { isVideoMime } from "../lib/media";
 
@@ -18,8 +18,7 @@ export function ViewerOverlay({
   const currentId = stack[stack.length - 1];
   const square = project.squares[currentId];
   if (!square) return null;
-  const designation = branchDesignation(project, square.id);
-  const caption = designation ? `${designation} · ${squareTitle(square.number)}` : squareTitle(square.number);
+  const view = viewerTitle(project, square.id);
   const mediaUrl = square.media ? urls[square.media.id] : null;
   const video = square.media ? isVideoMime(square.media.mime, square.media.name) : false;
 
@@ -29,7 +28,7 @@ export function ViewerOverlay({
   }
 
   return (
-    <div className="viewer" data-testid="viewer" role="dialog" aria-label={caption}>
+    <div className="viewer" data-testid="viewer" role="dialog" aria-label={view.title}>
       <button className="viewer-back" type="button" onClick={back} aria-label="Back" data-testid="viewer-back">
         ←
       </button>
@@ -37,27 +36,32 @@ export function ViewerOverlay({
         {mediaUrl && video ? (
           <video key={square.id} src={mediaUrl} controls loop autoPlay playsInline />
         ) : mediaUrl ? (
-          <img key={square.id} src={mediaUrl} alt={caption} />
+          <img key={square.id} src={mediaUrl} alt={view.title} />
         ) : (
-          <p className="viewer-empty">{caption}</p>
+          <p className="viewer-empty">{view.title}</p>
         )}
       </div>
       <div className="viewer-panel">
         <p className="viewer-caption" data-testid="viewer-caption">
-          {caption}
+          {view.title}
         </p>
+        {view.detail && <p className="viewer-detail">{view.detail}</p>}
         <div className="viewer-branches">
-          {square.childIds.map((childId) => (
-            <button
-              key={childId}
-              type="button"
-              className="branch"
-              data-testid="branch-link"
-              onClick={() => setStack((prev) => [...prev, childId])}
-            >
-              {branchLinkLabel(project, childId)}
-            </button>
-          ))}
+          {square.childIds.map((childId) => {
+            const link = branchLinkParts(project, childId);
+            return (
+              <button
+                key={childId}
+                type="button"
+                className="branch"
+                data-testid="branch-link"
+                onClick={() => setStack((prev) => [...prev, childId])}
+              >
+                <span className="branch-name">{link.label}</span>
+                {link.detail && <span className="branch-detail">{link.detail}</span>}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

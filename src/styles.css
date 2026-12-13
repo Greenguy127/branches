@@ -176,7 +176,10 @@ button { cursor: pointer; }
   text-overflow: ellipsis;
 }
 .cap { top: 0; background: linear-gradient(#000, transparent); }
-.foot { bottom: 0; background: linear-gradient(transparent, #000); font-size: 14px; }
+.foot { bottom: 0; background: linear-gradient(transparent, #000); font-size: 14px; white-space: normal; }
+.foot-title, .foot-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.foot-title { font-size: 15px; }
+.foot-meta { font-size: 12px; color: #c8c8c8; }
 .body { position: absolute; inset: 0; }
 .body img, .body video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .add {
@@ -257,6 +260,7 @@ button { cursor: pointer; }
   font-size: 28px;
   text-align: center;
 }
+.sheet input.name-input { font-size: 20px; text-align: left; min-height: 56px; }
 label.btn { justify-content: center; }
 
 .viewer {
@@ -288,8 +292,11 @@ label.btn { justify-content: center; }
   overflow: auto;
   padding: 4px 12px calc(12px + env(safe-area-inset-bottom));
 }
-.viewer-caption { margin: 4px 48px 0 4px; color: #cfcfcf; }
+.viewer-caption { margin: 4px 48px 0 4px; color: #f4f4f4; font-size: 20px; }
+.viewer-detail { margin: 2px 8px 0; color: #9a9a9a; font-size: 14px; }
 .viewer-branches { display: flex; flex-direction: column; }
+.branch-detail { color: #9a9a9a; font-size: 13px; }
+.branch { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
 .sr-only {
   position: absolute;
   width: 1px;

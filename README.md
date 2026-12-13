@@ -8,8 +8,8 @@ Everything a person makes stays on their phone (IndexedDB). The server does not 
 
 - **New file** starts a separate tree. Square 1 is the root.
 - **Tap** a square to add a photo, GIF, or video, or to replace what is already there. The first time a square is filled, the app asks how many squares should connect to it. `0` is a leaf. Replacing media later does not ask again.
-- **Hold** a square to change that number. If the branches you would drop contain photos or videos, Branches asks before removing them. Square numbers are kept, so Square 7 stays Square 7.
-- Each child is labelled from its parent, for example `Branch 2 of 3`, and also shows its own number.
+- **Hold** a square to name it or to change that number. A name is optional. If the branches you would drop contain photos or videos, Branches asks before removing them. Square numbers are kept, so Square 7 stays Square 7.
+- Each child is labelled from its parent, for example `Branch 2 of 3`. When a square has a name, that name is what the full-screen link says, with the branch number underneath.
 - **Double-tap** a square to open it full screen. Branch buttons inside that view open the next square. **Back** (upper left) returns to the previous full-screen square, then to the tree.
 - Pinch, drag, or use Fit / + / − when the tree gets large.
 - **Save** writes immediately. Edits also autosave on this phone.

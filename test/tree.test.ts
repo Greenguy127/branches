@@ -6,12 +6,15 @@ import {
   assignMedia,
   branchDesignation,
   branchLinkLabel,
+  branchLinkParts,
   createProject,
   parseProject,
   removalPlan,
   renameProject,
   serializeProject,
+  setSquareLabel,
   squareTitle,
+  viewerTitle,
 } from "../src/lib/tree";
 
 describe("tree numbering and branches", () => {
@@ -116,6 +119,40 @@ describe("tree numbering and branches", () => {
     const low = structuredClone(project);
     low.nextNumber = 1;
     expect(parseProject(low).nextNumber).toBeGreaterThan(1);
+  });
+});
+
+describe("square names", () => {
+  it("uses a typed name on the link and falls back when it is cleared", () => {
+    let project = createProject("Trip");
+    project = applyBranchCount(project, project.rootId, 2).project;
+    const [first, second] = project.squares[project.rootId].childIds;
+    project = setSquareLabel(project, first, "  Kitchen   table  ");
+    expect(project.squares[first].label).toBe("Kitchen table");
+    expect(branchLinkParts(project, first)).toEqual({ label: "Kitchen table", detail: "Branch 1 of 2" });
+    expect(viewerTitle(project, first)).toEqual({
+      title: "Kitchen table",
+      detail: "Branch 1 of 2 · Square 2",
+    });
+    expect(branchLinkParts(project, second).label).toBe("Branch 2 of 2 · Square 3");
+    expect(branchLinkParts(project, second).detail).toBeNull();
+    expect(branchLinkLabel(project, second)).toBe("Branch 2 of 2 · Square 3");
+
+    const long = "x".repeat(80);
+    project = setSquareLabel(project, first, long);
+    expect(project.squares[first].label).toHaveLength(40);
+    project = setSquareLabel(project, first, "   ");
+    expect(project.squares[first].label).toBe("");
+    expect(branchLinkParts(project, first).label).toBe("Branch 1 of 2 · Square 2");
+  });
+
+  it("loads an older file that has no names", () => {
+    const project = createProject("Old");
+    const raw = JSON.parse(serializeProject(project)) as { squares: Record<string, { label?: string }> };
+    for (const square of Object.values(raw.squares)) delete square.label;
+    const loaded = parseProject(raw);
+    expect(loaded.squares[loaded.rootId].label).toBe("");
+    expect(viewerTitle(loaded, loaded.rootId).title).toBe("Square 1");
   });
 });
 

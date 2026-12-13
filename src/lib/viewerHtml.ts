@@ -1,4 +1,4 @@
-import { branchDesignation, branchLinkLabel, squareTitle } from "./tree";
+import { branchLinkParts, viewerTitle } from "./tree";
 import type { ProjectFile } from "./types";
 import { isVideoMime } from "./media";
 
@@ -6,9 +6,10 @@ export interface ViewerSquare {
   id: string;
   number: number;
   caption: string;
+  detail: string | null;
   mediaSrc: string | null;
   mediaKind: "image" | "video" | null;
-  childLinks: { id: string; label: string }[];
+  childLinks: { id: string; label: string; detail: string | null }[];
 }
 
 export function toViewerSquares(
@@ -18,8 +19,7 @@ export function toViewerSquares(
   return Object.values(project.squares)
     .sort((a, b) => a.number - b.number)
     .map((square) => {
-      const designation = branchDesignation(project, square.id);
-      const title = squareTitle(square.number);
+      const view = viewerTitle(project, square.id);
       let mediaSrc: string | null = null;
       let mediaKind: "image" | "video" | null = null;
       if (square.media) {
@@ -33,13 +33,11 @@ export function toViewerSquares(
       return {
         id: square.id,
         number: square.number,
-        caption: designation ? `${designation} · ${title}` : title,
+        caption: view.title,
+        detail: view.detail,
         mediaSrc,
         mediaKind,
-        childLinks: square.childIds.map((id) => ({
-          id,
-          label: branchLinkLabel(project, id),
-        })),
+        childLinks: square.childIds.map((id) => ({ id, ...branchLinkParts(project, id) })),
       };
     });
 }
@@ -76,8 +74,11 @@ export function buildViewerHtml(options: {
   #back { position: fixed; z-index: 5; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); width: 56px; height: 56px; border-radius: 28px; border: 1px solid #333; background: rgba(0,0,0,.78); color: #fff; font-size: 28px; line-height: 1; }
   #back[hidden] { display: none; }
   #panel { max-height: 46dvh; overflow: auto; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
-  #current { margin: 4px 48px 4px 4px; color: #cfcfcf; font-size: 15px; }
-  .branch { min-height: 56px; border-radius: 14px; border: 1px solid #2a2a2a; background: #141414; color: #f4f4f4; font-size: 17px; text-align: left; padding: 12px 16px; }
+  #current { margin: 4px 48px 0 4px; color: #f4f4f4; font-size: 20px; }
+  #detail { margin: 2px 48px 4px 4px; color: #9a9a9a; font-size: 14px; }
+  #detail[hidden] { display: none; }
+  .branch { min-height: 56px; border-radius: 14px; border: 1px solid #2a2a2a; background: #141414; color: #f4f4f4; font-size: 17px; text-align: left; padding: 12px 16px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+  .branch-detail { color: #9a9a9a; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -86,6 +87,7 @@ export function buildViewerHtml(options: {
   <div id="media"></div>
   <div id="panel">
     <p id="current"></p>
+    <p id="detail" hidden></p>
     <div id="branches"></div>
   </div>
 </div>
@@ -106,6 +108,14 @@ export function buildViewerHtml(options: {
     var sq = byId[id];
     backBtn.hidden = stack.length < 2;
     currentEl.textContent = sq.caption;
+    var detailEl = document.getElementById("detail");
+    if (sq.detail) {
+      detailEl.hidden = false;
+      detailEl.textContent = sq.detail;
+    } else {
+      detailEl.hidden = true;
+      detailEl.textContent = "";
+    }
     while (mediaEl.firstChild) mediaEl.removeChild(mediaEl.firstChild);
     if (sq.mediaSrc && sq.mediaKind === "video") {
       var video = document.createElement("video");
@@ -133,7 +143,16 @@ export function buildViewerHtml(options: {
         var button = document.createElement("button");
         button.type = "button";
         button.className = "branch";
-        button.textContent = link.label;
+        var name = document.createElement("span");
+        name.className = "branch-name";
+        name.textContent = link.label;
+        button.appendChild(name);
+        if (link.detail) {
+          var sub = document.createElement("span");
+          sub.className = "branch-detail";
+          sub.textContent = link.detail;
+          button.appendChild(sub);
+        }
         button.addEventListener("click", function () {
           stack.push(link.id);
           show();

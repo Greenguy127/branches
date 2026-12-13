@@ -1,6 +1,6 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { applyBranchCount, assignMedia, createProject } from "../src/lib/tree";
+import { applyBranchCount, assignMedia, createProject, setSquareLabel } from "../src/lib/tree";
 import { buildViewerHtml, toViewerSquares } from "../src/lib/viewerHtml";
 
 const GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -76,6 +76,32 @@ describe("HTML export", () => {
     window.document.getElementById("back")?.dispatchEvent(new window.Event("click"));
     expect(current()).toBe("Square 1");
     expect((window as unknown as { __branchesBack: () => boolean }).__branchesBack()).toBe(false);
+    await window.happyDOM.abort();
+  });
+
+  it("uses a square name as the link and escapes it in the file", async () => {
+    let project = createProject("Named");
+    project = applyBranchCount(project, project.rootId, 1).project;
+    const child = project.squares[project.rootId].childIds[0];
+    const hostile = `</script><img src=x onerror=alert(1)>`;
+    project = setSquareLabel(project, child, hostile);
+    const html = buildViewerHtml({
+      title: "Named",
+      rootId: project.rootId,
+      squares: toViewerSquares(project, () => null),
+    });
+    expect(html).not.toContain("</script><img");
+    expect(html).toContain("\\u003c/script>");
+    const window = new Window({ settings: { enableJavaScriptEvaluation: true } });
+    window.document.write(html);
+    window.document.close();
+    await window.happyDOM.waitUntilComplete();
+    const button = window.document.querySelector(".branch") as HTMLButtonElement;
+    expect(button.querySelector(".branch-name")?.textContent).toBe(hostile);
+    expect(button.querySelector(".branch-detail")?.textContent).toBe("Branch 1 of 1");
+    button.click();
+    expect(window.document.getElementById("current")?.textContent).toBe(hostile);
+    expect(window.document.getElementById("detail")?.textContent).toBe("Branch 1 of 1 · Square 2");
     await window.happyDOM.abort();
   });
 });

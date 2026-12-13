@@ -1,4 +1,4 @@
-import { MAX_BRANCHES, type MediaRef, type ProjectFile, type Square } from "./types";
+import { MAX_BRANCHES, SQUARE_LABEL_MAX, type MediaRef, type ProjectFile, type Square } from "./types";
 
 export function uid(): string {
   return crypto.randomUUID();
@@ -13,6 +13,42 @@ export function squareTitle(number: number): string {
   return `Square ${number}`;
 }
 
+export function cleanSquareLabel(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim().slice(0, SQUARE_LABEL_MAX);
+}
+
+export function setSquareLabel(project: ProjectFile, squareId: string, raw: string, now = Date.now()): ProjectFile {
+  const next = structuredClone(project);
+  const square = mustSquare(next, squareId);
+  square.label = cleanSquareLabel(raw);
+  next.updatedAt = now;
+  return next;
+}
+
+export function squareHeading(square: Square): string {
+  return square.label || squareTitle(square.number);
+}
+
+export function viewerTitle(project: ProjectFile, squareId: string): { title: string; detail: string | null } {
+  const square = mustSquare(project, squareId);
+  const designation = branchDesignation(project, squareId);
+  const numbered = squareTitle(square.number);
+  if (!square.label) return { title: designation ? `${designation} · ${numbered}` : numbered, detail: null };
+  return { title: square.label, detail: designation ? `${designation} · ${numbered}` : numbered };
+}
+
+export interface BranchLinkParts {
+  label: string;
+  detail: string | null;
+}
+
+export function branchLinkParts(project: ProjectFile, squareId: string): BranchLinkParts {
+  const square = mustSquare(project, squareId);
+  const designation = branchDesignation(project, squareId);
+  if (!square.label) return { label: branchLinkLabel(project, squareId), detail: null };
+  return { label: square.label, detail: designation };
+}
+
 export function createProject(name: string, now = Date.now()): ProjectFile {
   const id = uid();
   const rootId = uid();
@@ -22,6 +58,7 @@ export function createProject(name: string, now = Date.now()): ProjectFile {
     parentId: null,
     branchIndex: null,
     media: null,
+    label: "",
     branchesChosen: false,
     childIds: [],
   };
@@ -127,6 +164,7 @@ export function applyBranchCount(
       parentId: squareId,
       branchIndex,
       media: null,
+      label: "",
       branchesChosen: false,
       childIds: [],
     };
@@ -219,6 +257,7 @@ function normalizeSquare(id: string, value: unknown): Square {
     parentId: typeof square.parentId === "string" ? square.parentId : null,
     branchIndex: typeof square.branchIndex === "number" ? square.branchIndex : null,
     media,
+    label: typeof square.label === "string" ? cleanSquareLabel(square.label) : "",
     branchesChosen: Boolean(square.branchesChosen),
     childIds,
   };

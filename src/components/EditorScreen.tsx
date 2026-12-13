@@ -27,6 +27,8 @@ import {
   assignMedia,
   branchDesignation,
   removalPlan,
+  setSquareLabel,
+  squareHeading,
   squareTitle,
 } from "../lib/tree";
 import type { MediaRecord, ProjectFile } from "../lib/types";
@@ -42,6 +44,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
   const [banner, setBanner] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [namingId, setNamingId] = useState<string | null>(null);
   const [countDialog, setCountDialog] = useState<CountDialog | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRemoval | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
@@ -283,13 +286,22 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
     }
   }
 
+  function rememberName(squareId: string, raw: string) {
+    const current = projectRef.current;
+    if (!current) return;
+    const next = setSquareLabel(current, squareId, raw);
+    projectRef.current = next;
+    setProject(next);
+  }
+
   function requestCount(squareId: string, raw: string) {
-    if (!project) return;
+    const current = projectRef.current;
+    if (!current) return;
     let count: number;
     try {
       if (!/^\d+$/.test(raw.trim())) throw new Error("Enter a whole number, or 0 for none.");
       count = Number(raw.trim());
-      const plan = removalPlan(project, squareId, count);
+      const plan = removalPlan(current, squareId, count);
       if (plan.mediaCount > 0) {
         setCountDialog(null);
         setConfirm({ squareId, count, squares: plan.removeIds.length, mediaCount: plan.mediaCount });
@@ -496,6 +508,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
   const sharePlan = readyExport ? sharePlanFor(readyExport.filename, readyExport.blob) : null;
   const shareOffered = sharePlan ? canOfferShare(sharePlan.file) : false;
   const menuSquare = menuId ? project.squares[menuId] : null;
+  const namingSquare = namingId ? project.squares[namingId] : null;
   const countSquare = countDialog ? project.squares[countDialog.squareId] : null;
   const warning = exportWarning(totalBytes);
 
@@ -579,7 +592,10 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
                     </span>
                   )}
                 </div>
-                <div className="foot">{squareTitle(square.number)}</div>
+                <div className="foot">
+                  <div className="foot-title">{square.label || squareTitle(square.number)}</div>
+                  {square.label ? <div className="foot-meta">{squareTitle(square.number)}</div> : null}
+                </div>
               </div>
             );
           })}
@@ -604,7 +620,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
             +
           </button>
         </div>
-        <p>Tap to add or replace. Double-tap to open. Hold to change branches.</p>
+        <p>Tap to add or replace. Double-tap to open. Hold to name a square or change branches.</p>
       </footer>
       <input
         id="media-input"
@@ -616,10 +632,21 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
         onChange={(event) => void onFile(event)}
       />
       {menuSquare && (
-        <Sheet title={squareTitle(menuSquare.number)} onClose={() => setMenuId(null)}>
+        <Sheet title={squareHeading(menuSquare)} onClose={() => setMenuId(null)}>
           {branchDesignation(project, menuSquare.id) && <p>{branchDesignation(project, menuSquare.id)}</p>}
           <button className="btn primary" type="button" onClick={() => beginPick(menuSquare.id)}>
             {menuSquare.media ? "Replace photo or video" : "Choose photo, GIF, or video"}
+          </button>
+          <button
+            className="btn ghost"
+            type="button"
+            data-testid="menu-name"
+            onClick={() => {
+              setMenuId(null);
+              setNamingId(menuSquare.id);
+            }}
+          >
+            Name this square
           </button>
           <button
             className="btn ghost"
@@ -645,12 +672,28 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
           </button>
         </Sheet>
       )}
+      {namingSquare && (
+        <NameSheet
+          initial={namingSquare.label}
+          onSave={(value) => {
+            rememberName(namingSquare.id, value);
+            setNamingId(null);
+          }}
+          onClose={() => setNamingId(null)}
+        />
+      )}
       {countSquare && countDialog && (
         <CountSheet
           mode={countDialog.mode}
           square={countSquare}
-          onSubmit={(value) => requestCount(countSquare.id, value)}
-          onZero={() => requestCount(countSquare.id, "0")}
+          onSubmit={(value, label) => {
+            if (countDialog.mode === "first") rememberName(countSquare.id, label);
+            requestCount(countSquare.id, value);
+          }}
+          onZero={(label) => {
+            if (countDialog.mode === "first") rememberName(countSquare.id, label);
+            requestCount(countSquare.id, "0");
+          }}
           onClose={countDialog.mode === "edit" ? () => setCountDialog(null) : undefined}
         />
       )}
@@ -753,11 +796,12 @@ function CountSheet({
 }: {
   mode: "first" | "edit";
   square: ProjectFile["squares"][string];
-  onSubmit: (value: string) => void;
-  onZero: () => void;
+  onSubmit: (value: string, label: string) => void;
+  onZero: (label: string) => void;
   onClose?: () => void;
 }) {
   const [value, setValue] = useState(mode === "edit" ? String(square.childIds.length) : "");
+  const [label, setLabel] = useState("");
   const title = mode === "first" ? "How many squares should connect to this one?" : "Change branches";
   return (
     <Sheet title={title} onClose={onClose}>
@@ -768,7 +812,7 @@ function CountSheet({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit(value);
+          onSubmit(value, label);
         }}
       >
         <label className="field" htmlFor="branch-count">
@@ -783,13 +827,73 @@ function CountSheet({
           onChange={(event) => setValue(event.target.value.replace(/[^\d]/g, "").slice(0, 2))}
           autoFocus
         />
+        {mode === "first" && (
+          <>
+            <label className="field" htmlFor="prompt-square-name">
+              Name (optional)
+            </label>
+            <input
+              id="prompt-square-name"
+              className="name-input"
+              data-testid="prompt-square-name"
+              value={label}
+              maxLength={40}
+              placeholder="Skip if you want"
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          </>
+        )}
         <button className="btn primary" type="submit" data-testid="branch-count-submit" disabled={!/^\d+$/.test(value)}>
           {mode === "first" ? "Create" : "Update"}
         </button>
       </form>
       {mode === "first" && (
-        <button className="btn ghost" type="button" data-testid="no-branches" onClick={onZero}>
+        <button className="btn ghost" type="button" data-testid="no-branches" onClick={() => onZero(label)}>
           No branches
+        </button>
+      )}
+    </Sheet>
+  );
+}
+
+function NameSheet({
+  initial,
+  onSave,
+  onClose,
+}: {
+  initial: string;
+  onSave: (value: string) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <Sheet title="Name this square" onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave(value);
+        }}
+      >
+        <label className="field" htmlFor="square-name">
+          Name
+        </label>
+        <input
+          id="square-name"
+          className="name-input"
+          data-testid="square-name-input"
+          value={value}
+          maxLength={40}
+          placeholder="Leave blank to clear"
+          autoFocus
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <button className="btn primary" type="submit" data-testid="save-square-name">
+          Save name
+        </button>
+      </form>
+      {initial && (
+        <button className="btn ghost" type="button" data-testid="clear-square-name" onClick={() => onSave("")}>
+          Clear name
         </button>
       )}
     </Sheet>

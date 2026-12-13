@@ -1,4 +1,5 @@
 export const MAX_BRANCHES = 40;
+export const SQUARE_LABEL_MAX = 40;
 
 export interface MediaRef {
   id: string;
@@ -13,6 +14,8 @@ export interface Square {
   /** 1-based position among siblings. Null only on the root. */
   branchIndex: number | null;
   media: MediaRef | null;
+  /** Optional name typed by the user. Empty means the square is still "Square N". */
+  label: string;
   /** True after the branch-count question has been answered for this square. */
   branchesChosen: boolean;
   childIds: string[];
