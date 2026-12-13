@@ -1,0 +1,81 @@
+import { Window } from "happy-dom";
+import { describe, expect, it } from "vitest";
+import { applyBranchCount, assignMedia, createProject } from "../src/lib/tree";
+import { buildViewerHtml, toViewerSquares } from "../src/lib/viewerHtml";
+
+const GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const VIDEO = "data:video/mp4;base64,AAAA";
+
+function sample() {
+  let project = createProject("Night walk");
+  project = assignMedia(project, project.rootId, { id: "root-media", mime: "image/gif", name: "root.gif" }).project;
+  project = applyBranchCount(project, project.rootId, 2).project;
+  const [first, second] = project.squares[project.rootId].childIds;
+  project = assignMedia(project, second, { id: "clip", mime: "video/mp4", name: "clip.mp4" }).project;
+  project = applyBranchCount(project, second, 1).project;
+  const grandchild = project.squares[second].childIds[0];
+  const html = buildViewerHtml({
+    title: 'Night <walk> & "co"',
+    rootId: project.rootId,
+    squares: toViewerSquares(project, (id) => {
+      if (id === "root-media") return GIF;
+      if (id === "clip") return VIDEO;
+      return null;
+    }),
+  });
+  return { project, html, first, second, grandchild };
+}
+
+describe("HTML export", () => {
+  it("embeds media and branch links without any editor", () => {
+    const { html, second, grandchild } = sample();
+    expect(html).toContain("Branch 1 of 2 · Square 2");
+    expect(html).toContain("Branch 2 of 2 · Square 3");
+    expect(html).toContain("Branch 1 of 1 · Square 4");
+    expect(html).toContain(GIF);
+    expect(html).toContain('"mediaKind":"video"');
+    expect(html).toContain("document.createElement(\"video\")");
+    expect(html).toContain('aria-label="Back"');
+    expect(html).not.toContain("How many squares");
+    expect(html).not.toContain('type="file"');
+    expect(html).not.toContain("https://");
+    expect(html).not.toContain("http://");
+    expect(html).toContain("&lt;walk&gt;");
+    expect(html).toContain(second);
+    expect(html).toContain(grandchild);
+  });
+
+  it("opens at Square 1 and walks into a branch and back", async () => {
+    const { html } = sample();
+    const window = new Window({ settings: { enableJavaScriptEvaluation: true } });
+    window.document.write(html);
+    window.document.close();
+    await window.happyDOM.waitUntilComplete();
+    const current = () => window.document.getElementById("current")?.textContent;
+    expect(current()).toBe("Square 1");
+    expect(window.document.querySelector("img")?.getAttribute("src")).toBe(GIF);
+    expect(window.document.getElementById("back")?.hasAttribute("hidden")).toBe(true);
+
+    const buttons = [...window.document.querySelectorAll(".branch")];
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Branch 1 of 2 · Square 2",
+      "Branch 2 of 2 · Square 3",
+    ]);
+    (buttons[1] as HTMLButtonElement).click();
+    expect(current()).toBe("Branch 2 of 2 · Square 3");
+    expect(window.document.querySelector("video")?.hasAttribute("controls")).toBe(true);
+    expect(window.document.querySelector("video")?.hasAttribute("loop")).toBe(true);
+    expect(window.document.getElementById("back")?.hasAttribute("hidden")).toBe(false);
+
+    const deeper = window.document.querySelector(".branch") as HTMLButtonElement;
+    expect(deeper.textContent).toBe("Branch 1 of 1 · Square 4");
+    deeper.click();
+    expect(current()).toBe("Branch 1 of 1 · Square 4");
+    (window as unknown as { __branchesBack: () => boolean }).__branchesBack();
+    expect(current()).toBe("Branch 2 of 2 · Square 3");
+    window.document.getElementById("back")?.dispatchEvent(new window.Event("click"));
+    expect(current()).toBe("Square 1");
+    expect((window as unknown as { __branchesBack: () => boolean }).__branchesBack()).toBe(false);
+    await window.happyDOM.abort();
+  });
+});

@@ -1,0 +1,38 @@
+export const MAX_BRANCHES = 40;
+
+export interface MediaRef {
+  id: string;
+  mime: string;
+  name: string;
+}
+
+export interface Square {
+  id: string;
+  number: number;
+  parentId: string | null;
+  /** 1-based position among siblings. Null only on the root. */
+  branchIndex: number | null;
+  media: MediaRef | null;
+  /** True after the branch-count question has been answered for this square. */
+  branchesChosen: boolean;
+  childIds: string[];
+}
+
+export interface ProjectFile {
+  version: 1;
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  nextNumber: number;
+  rootId: string;
+  squares: Record<string, Square>;
+}
+
+export interface MediaRecord {
+  id: string;
+  projectId: string;
+  blob: Blob;
+  mime: string;
+  name: string;
+}

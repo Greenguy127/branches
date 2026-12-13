@@ -1,0 +1,11 @@
+node_modules
+dist
+dev-dist
+.git
+*.keystore
+*.apk
+tmp
+playwright-report
+test-results
+*.md
+!README.md
