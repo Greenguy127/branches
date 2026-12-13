@@ -2,7 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Sheet } from "./Sheet";
 import { ViewerOverlay } from "./ViewerOverlay";
 import { requestApk } from "../lib/apkClient";
-import { blobToDataUrl, deliverFile } from "../lib/deliver";
+import {
+  blobToDataUrl,
+  canOfferShare,
+  downloadToPhone,
+  downloadsMessage,
+  sharePlanFor,
+  unsupportedShareMessage,
+} from "../lib/deliver";
 import { layoutTree, NODE_H, NODE_W, type TreeLayout } from "../lib/layout";
 import {
   APK_MAX_BYTES,
@@ -39,6 +46,12 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
   const [confirm, setConfirm] = useState<ConfirmRemoval | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [readyExport, setReadyExport] = useState<{
+    filename: string;
+    blob: Blob;
+    savedMessage: string | null;
+    shareError: string | null;
+  } | null>(null);
   const [pickSheet, setPickSheet] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -318,7 +331,8 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
         rootId: project.rootId,
         squares: toViewerSquares(project, (id) => src.get(id) ?? null),
       });
-      await deliverFile(new Blob([html], { type: "text/html" }), `${fileSlug(project.name)}.html`);
+      const blob = new Blob([html], { type: "text/html" });
+      setReadyExport({ filename: `${fileSlug(project.name)}.html`, blob, savedMessage: null, shareError: null });
       setExportOpen(false);
     } catch (error) {
       setBanner(error instanceof Error ? error.message : "Could not export HTML.");
@@ -348,13 +362,37 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
         }),
       });
       const blob = await requestApk({ label: project.name, appId: project.id, html, files });
-      await deliverFile(new File([blob], `${fileSlug(project.name)}.apk`, { type: "application/vnd.android.package-archive" }), `${fileSlug(project.name)}.apk`);
+      const apk = new Blob([blob], { type: "application/vnd.android.package-archive" });
+      setReadyExport({ filename: `${fileSlug(project.name)}.apk`, blob: apk, savedMessage: null, shareError: null });
       setExportOpen(false);
     } catch (error) {
       setBanner(error instanceof Error ? error.message : "Could not export the APK.");
     } finally {
       setBusy(null);
     }
+  }
+
+  async function shareReady() {
+    if (!readyExport) return;
+    const plan = sharePlanFor(readyExport.filename, readyExport.blob);
+    try {
+      await navigator.share({ files: [plan.file], title: plan.file.name });
+      setReadyExport((current) => (current ? { ...current, shareError: null } : current));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setReadyExport((current) =>
+        current
+          ? { ...current, shareError: "Sharing was blocked. Download the file, then add it to Drive from the Files app." }
+          : current,
+      );
+    }
+  }
+
+  function downloadReady() {
+    if (!readyExport) return;
+    downloadToPhone(readyExport.blob, readyExport.filename);
+    const filename = readyExport.filename;
+    setReadyExport((current) => (current ? { ...current, savedMessage: downloadsMessage(filename) } : current));
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
@@ -455,6 +493,8 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
     );
   }
 
+  const sharePlan = readyExport ? sharePlanFor(readyExport.filename, readyExport.blob) : null;
+  const shareOffered = sharePlan ? canOfferShare(sharePlan.file) : false;
   const menuSquare = menuId ? project.squares[menuId] : null;
   const countSquare = countDialog ? project.squares[countDialog.squareId] : null;
   const warning = exportWarning(totalBytes);
@@ -648,17 +688,45 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
           <p>The export only shows squares full screen, starting at Square 1. Nothing in it can be edited.</p>
           {warning && <p className="warn">{warning}</p>}
           <button className="btn primary" type="button" data-testid="export-html" disabled={Boolean(busy)} onClick={() => void exportHtml()}>
-            Download HTML
+            Export HTML
           </button>
           <button className="btn ghost" type="button" data-testid="export-apk" disabled={Boolean(busy)} onClick={() => void exportApk()}>
-            Download Android APK
+            Export Android APK
           </button>
+          <p className="note">After it is ready, you choose Google Drive or this phone. Nothing is saved until you pick one.</p>
           <p className="note">
             The APK is self-signed, so Android will ask you to allow installing from unknown sources. Installing again
             replaces the previous app for this file. If this website is redeployed, uninstall the old app before
             installing a new export.
           </p>
           {busy && <p className="save-state">{busy}</p>}
+        </Sheet>
+      )}
+      {readyExport && sharePlan && (
+        <Sheet title="Save this file" onClose={() => setReadyExport(null)}>
+          <p className="file-name" data-testid="export-filename">
+            {readyExport.filename}
+          </p>
+          <p className="file-meta">{formatBytes(readyExport.blob.size)}</p>
+          {shareOffered ? (
+            <>
+              <button className="btn primary" type="button" data-testid="share-export" onClick={() => void shareReady()}>
+                Save to Drive / Share…
+              </button>
+              {sharePlan.note && <p className="note">{sharePlan.note}</p>}
+            </>
+          ) : (
+            <p className="note">{unsupportedShareMessage()}</p>
+          )}
+          <button className="btn ghost" type="button" data-testid="download-export" onClick={downloadReady}>
+            Download to phone
+          </button>
+          {readyExport.savedMessage && (
+            <p className="saved-where" data-testid="download-saved">
+              {readyExport.savedMessage}
+            </p>
+          )}
+          {readyExport.shareError && <p className="warn">{readyExport.shareError}</p>}
         </Sheet>
       )}
       {viewerId && (

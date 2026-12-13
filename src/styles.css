@@ -244,6 +244,8 @@ button { cursor: pointer; }
 .sheet h2 { margin: 0 0 8px; font-size: 22px; letter-spacing: -0.03em; line-height: 1.25; }
 .sheet p { margin: 0 0 8px; color: #d5d5d5; line-height: 1.4; }
 .sheet .warn { color: var(--warn); }
+.sheet .file-name { display: block; margin: 8px 0 0; font-size: 20px; }
+.saved-where { margin: 12px 0 0; font-size: 16px; line-height: 1.4; }
 .field { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 14px; }
 .sheet input {
   width: 100%;

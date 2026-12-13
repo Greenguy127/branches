@@ -19,6 +19,8 @@ Everything a person makes stays on their phone (IndexedDB). The server does not 
 
 The APK is signed with a debug key created when the server image is built. Android will ask you to allow installs from unknown sources. Installing another export of the same file replaces that app. After the site is redeployed, the signing key changes, so uninstall the old app before installing a new export.
 
+When an export is ready, a sheet shows the file name and size. **Save to Drive / Share…** opens the Android share sheet, where Google Drive is one of the choices. **Download to phone** puts the real file in the Downloads folder and says so (open it in the Files app). Chrome will not share an `.apk` on that sheet, so the Drive copy is named `Name.apk.txt`; rename it to `Name.apk` in Drive before installing. The HTML file is shared under its real name. If the browser has no share sheet, the Drive button is hidden.
+
 Large videos make HTML exports heavy (they are embedded as base64) and can fail on a phone. APK export stores the files and accepts up to 120 MB. One APK is built at a time. JPEG, PNG, GIF, WEBP, and MP4 are the formats that play reliably; some phone formats such as HEIC may not render in every browser or in the Android viewer.
 
 ## Develop
