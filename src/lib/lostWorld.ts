@@ -1,0 +1,420 @@
+import { addLink, createProject, setSquareLabel, uid } from "./tree";
+import type { MediaRecord, ProjectFile, Square } from "./types";
+
+export const LOST_WORLD_MIN = 6;
+export const LOST_WORLD_MAX = 30;
+
+const NAMES = [
+  "The Tar Pit",
+  "Eye of the Void",
+  "Bone Cathedral",
+  "Fern Cathedral",
+  "Ashen Caldera",
+  "The Long Night",
+  "Moon of Teeth",
+  "Black Lagoon",
+  "The Hollow Herd",
+  "Rune of Salt",
+  "Impossible Stair",
+  "Tentacle Shallows",
+  "The Sleeping Ridge",
+  "Glass Fossil",
+  "Cinder Orchard",
+  "The Watching Dark",
+  "Amber Grave",
+  "Sky Without Stars",
+  "The Bent Horizon",
+  "Nest of the Old One",
+  "Pale Monolith",
+  "River of Smoke",
+  "The Quiet Maw",
+  "Lantern Spores",
+  "Crown of Thorns",
+  "The Sunken Gate",
+  "Whispering Basalt",
+  "Egg of the Deep",
+  "Red Eclipse",
+  "Hall of Ribs",
+  "The Last Watering Hole",
+  "Violet Fog",
+  "Shrine of Horns",
+  "The Broken Orbit",
+  "Moss on the Idol",
+  "Cavern of Eyes",
+  "The Slow Comet",
+  "Field of Femurs",
+  "Night Bloom",
+  "The Iron Nest",
+];
+
+export function lostWorldName(existing: string[]): string {
+  if (!existing.includes("Lost World")) return "Lost World";
+  let n = 2;
+  while (existing.includes(`Lost World ${n}`)) n += 1;
+  return `Lost World ${n}`;
+}
+
+export function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state += 0x6d2b79f5;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function buildLostWorld(options: { seed?: number; name?: string; now?: number } = {}): {
+  project: ProjectFile;
+  seeds: Record<string, number>;
+} {
+  const seed = options.seed ?? (Math.floor(Math.random() * 0xffffffff) || 1);
+  const rng = mulberry32(seed);
+  const now = options.now ?? Date.now();
+  const count = LOST_WORLD_MIN + Math.floor(rng() * (LOST_WORLD_MAX - LOST_WORLD_MIN + 1));
+  let project = createProject(options.name ?? "Lost World", now);
+  project.lostWorld = true;
+  const ids = [project.rootId];
+  const seeds: Record<string, number> = { [project.rootId]: Math.floor(rng() * 0xffffffff) };
+
+  while (ids.length < count) {
+    const open = ids.filter((id) => project.squares[id].childIds.length < 3);
+    const parentId = open[Math.floor(rng() * open.length)];
+    const parent = project.squares[parentId];
+    const id = uid();
+    const child: Square = {
+      id,
+      number: project.nextNumber++,
+      parentId,
+      branchIndex: parent.childIds.length + 1,
+      media: null,
+      label: "",
+      branchesChosen: true,
+      childIds: [],
+      linkIds: [],
+    };
+    project.squares[id] = child;
+    parent.childIds.push(id);
+    ids.push(id);
+    seeds[id] = Math.floor(rng() * 0xffffffff) || 1;
+  }
+
+  const names = shuffle(NAMES, rng);
+  ids.forEach((id, index) => {
+    project = setSquareLabel(project, id, names[index % names.length], now);
+    project.squares[id].branchesChosen = true;
+  });
+
+  const extra = 1 + Math.floor(rng() * 3);
+  for (let i = 0; i < extra; i += 1) {
+    const fromId = ids[Math.floor(rng() * ids.length)];
+    const toId = ids[Math.floor(rng() * ids.length)];
+    const linked = addLink(project, fromId, toId, now);
+    if (!linked.error) project = linked.project;
+  }
+
+  project.lostWorld = true;
+  project.updatedAt = now;
+  return { project, seeds };
+}
+
+export async function paintLostWorld(project: ProjectFile, seeds: Record<string, number>): Promise<MediaRecord[]> {
+  const records: MediaRecord[] = [];
+  for (const square of Object.values(project.squares)) {
+    const blob = await renderLostImage(seeds[square.id] ?? square.number * 997);
+    const id = uid();
+    square.media = { id, mime: "image/jpeg", name: `${square.label || "lost"}.jpg` };
+    records.push({
+      id,
+      projectId: project.id,
+      blob,
+      mime: "image/jpeg",
+      name: square.media.name,
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  }
+  return records;
+}
+
+export function renderLostImage(seed: number, size = 1080): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.reject(new Error("Could not draw this world."));
+  paintLostScene(ctx, seed, size);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not save the picture."))), "image/jpeg", 0.88);
+  });
+}
+
+export function paintLostScene(ctx: CanvasRenderingContext2D, seed: number, size: number): void {
+  const rng = mulberry32(seed || 1);
+  const scene = Math.floor(rng() * 12);
+  const hue = Math.floor(rng() * 360);
+  sky(ctx, size, hue, rng);
+  if (scene === 0) dinosaur(ctx, size, rng);
+  else if (scene === 1) ferns(ctx, size, rng);
+  else if (scene === 2) tarPit(ctx, size, rng);
+  else if (scene === 3) bones(ctx, size, rng);
+  else if (scene === 4) volcano(ctx, size, rng);
+  else if (scene === 5) giantEye(ctx, size, rng);
+  else if (scene === 6) tentacles(ctx, size, rng);
+  else if (scene === 7) geometry(ctx, size, rng);
+  else if (scene === 8) moons(ctx, size, rng);
+  else if (scene === 9) starVoid(ctx, size, rng);
+  else if (scene === 10) monolith(ctx, size, rng);
+  else runes(ctx, size, rng);
+  fog(ctx, size, rng);
+  grain(ctx, size, rng);
+  vignette(ctx, size);
+}
+
+function shuffle<T>(items: T[], rng: () => number): T[] {
+  const next = items.slice();
+  for (let i = next.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [next[i], next[j]] = [next[j], next[i]];
+  }
+  return next;
+}
+
+function sky(ctx: CanvasRenderingContext2D, size: number, hue: number, rng: () => number) {
+  const gradient = ctx.createLinearGradient(0, 0, 0, size);
+  gradient.addColorStop(0, `hsl(${hue} 28% ${8 + rng() * 8}%)`);
+  gradient.addColorStop(0.55, `hsl(${(hue + 30) % 360} 35% ${12 + rng() * 10}%)`);
+  gradient.addColorStop(1, `hsl(${(hue + 80) % 360} 22% 4%)`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+}
+
+function dinosaur(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.fillStyle = "rgba(0,0,0,0.88)";
+  ctx.beginPath();
+  const base = size * (0.7 + rng() * 0.04);
+  ctx.moveTo(size * 0.08, base);
+  ctx.quadraticCurveTo(size * 0.22, size * 0.62, size * 0.34, size * 0.58);
+  ctx.quadraticCurveTo(size * 0.42, size * 0.4, size * 0.5, size * 0.34);
+  ctx.lineTo(size * 0.62, size * 0.3);
+  ctx.lineTo(size * 0.7, size * 0.36);
+  ctx.lineTo(size * 0.6, size * 0.4);
+  ctx.quadraticCurveTo(size * 0.66, size * 0.52, size * 0.74, size * 0.56);
+  ctx.lineTo(size * 0.78, base);
+  ctx.lineTo(size * 0.7, base);
+  ctx.lineTo(size * 0.66, size * 0.84);
+  ctx.lineTo(size * 0.6, base);
+  ctx.lineTo(size * 0.42, base);
+  ctx.lineTo(size * 0.36, size * 0.86);
+  ctx.lineTo(size * 0.3, base);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(190, 36, 28, 0.9)";
+  ctx.beginPath();
+  ctx.arc(size * 0.64, size * 0.34, size * 0.012, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function ferns(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  for (let i = 0; i < 9; i += 1) {
+    const x = rng() * size;
+    ctx.strokeStyle = `rgba(${20 + rng() * 30}, ${40 + rng() * 50}, ${18}, 0.85)`;
+    ctx.lineWidth = 3 + rng() * 4;
+    ctx.beginPath();
+    ctx.moveTo(x, size);
+    ctx.quadraticCurveTo(x + (rng() - 0.5) * 180, size * 0.55, x + (rng() - 0.5) * 80, size * (0.28 + rng() * 0.2));
+    ctx.stroke();
+  }
+}
+
+function tarPit(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.fillStyle = "#050403";
+  ctx.beginPath();
+  ctx.ellipse(size * 0.5, size * 0.72, size * 0.38, size * 0.16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 8; i += 1) {
+    ctx.strokeStyle = "rgba(80, 60, 30, 0.45)";
+    ctx.beginPath();
+    ctx.arc(size * (0.3 + rng() * 0.4), size * (0.66 + rng() * 0.1), 8 + rng() * 18, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(0,0,0,0.8)";
+  ctx.fillRect(size * 0.46, size * 0.48, size * 0.03, size * 0.22);
+}
+
+function bones(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.strokeStyle = "rgba(210, 200, 180, 0.8)";
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 6; i += 1) {
+    const x = size * (0.15 + rng() * 0.7);
+    const y = size * (0.45 + rng() * 0.35);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 40 + rng() * 80, y + (rng() - 0.5) * 50);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(220, 210, 190, 0.85)";
+  ctx.beginPath();
+  ctx.ellipse(size * 0.5, size * 0.42, size * 0.12, size * 0.09, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#050505";
+  ctx.beginPath();
+  ctx.arc(size * 0.46, size * 0.41, size * 0.025, 0, Math.PI * 2);
+  ctx.arc(size * 0.54, size * 0.41, size * 0.025, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function volcano(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.fillStyle = "#120806";
+  ctx.beginPath();
+  ctx.moveTo(size * 0.15, size * 0.78);
+  ctx.lineTo(size * 0.48, size * 0.32);
+  ctx.lineTo(size * 0.58, size * 0.32);
+  ctx.lineTo(size * 0.9, size * 0.78);
+  ctx.closePath();
+  ctx.fill();
+  const glow = ctx.createRadialGradient(size * 0.53, size * 0.34, 4, size * 0.53, size * 0.4, size * 0.28);
+  glow.addColorStop(0, "rgba(255, 120, 40, 0.9)");
+  glow.addColorStop(1, "rgba(255, 40, 0, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 12; i += 1) {
+    ctx.fillStyle = `rgba(255, ${80 + rng() * 80}, 30, ${0.3 + rng() * 0.4})`;
+    ctx.fillRect(size * 0.5 + (rng() - 0.5) * 40, size * 0.2 + rng() * 80, 3, 8 + rng() * 16);
+  }
+}
+
+function giantEye(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  const cx = size * (0.4 + rng() * 0.2);
+  const cy = size * (0.32 + rng() * 0.1);
+  ctx.fillStyle = "rgba(230, 220, 190, 0.92)";
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.28, size * 0.14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const iris = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.1);
+  iris.addColorStop(0, "#f2d27a");
+  iris.addColorStop(0.45, "#6a1020");
+  iris.addColorStop(1, "#12060a");
+  ctx.fillStyle = iris;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#000";
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.02, size * 0.06, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function tentacles(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  for (let i = 0; i < 7; i += 1) {
+    ctx.strokeStyle = `rgba(${40 + rng() * 40}, ${10}, ${30 + rng() * 40}, 0.9)`;
+    ctx.lineWidth = 16 + rng() * 18;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    const x = size * (0.1 + rng() * 0.8);
+    ctx.moveTo(x, size);
+    ctx.bezierCurveTo(x + 80, size * 0.7, x - 90, size * 0.45, x + (rng() - 0.5) * 120, size * 0.22);
+    ctx.stroke();
+  }
+}
+
+function geometry(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.strokeStyle = "rgba(180, 210, 200, 0.55)";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 8; i += 1) {
+    const x = size * (0.2 + rng() * 0.6);
+    const y = size * (0.2 + rng() * 0.5);
+    const s = size * (0.08 + rng() * 0.12);
+    ctx.strokeRect(x, y, s, s * (0.6 + rng()));
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + s * 1.4, y + s * 0.3);
+    ctx.lineTo(x + s, y + s);
+    ctx.stroke();
+  }
+}
+
+function moons(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  for (let i = 0; i < 3; i += 1) {
+    const x = size * (0.2 + rng() * 0.6);
+    const y = size * (0.18 + rng() * 0.25);
+    const r = size * (0.06 + rng() * 0.1);
+    const moon = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.2, x, y, r);
+    moon.addColorStop(0, `hsl(${rng() * 40 + 20} 40% 70%)`);
+    moon.addColorStop(1, `hsl(${rng() * 80 + 200} 30% 18%)`);
+    ctx.fillStyle = moon;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#07060a";
+  ctx.fillRect(0, size * 0.7, size, size * 0.3);
+}
+
+function starVoid(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  for (let i = 0; i < 140; i += 1) {
+    ctx.fillStyle = `rgba(255,255,255,${0.2 + rng() * 0.8})`;
+    ctx.fillRect(rng() * size, rng() * size * 0.75, rng() * 2.2, rng() * 2.2);
+  }
+  const hole = ctx.createRadialGradient(size * 0.5, size * 0.42, 8, size * 0.5, size * 0.42, size * 0.22);
+  hole.addColorStop(0, "#000");
+  hole.addColorStop(0.7, "rgba(40, 10, 50, 0.2)");
+  hole.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = hole;
+  ctx.fillRect(0, 0, size, size);
+}
+
+function monolith(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.fillStyle = "#09090c";
+  const w = size * (0.16 + rng() * 0.08);
+  ctx.fillRect(size * 0.5 - w / 2, size * 0.22, w, size * 0.58);
+  ctx.strokeStyle = "rgba(120, 255, 190, 0.35)";
+  ctx.strokeRect(size * 0.5 - w / 2, size * 0.22, w, size * 0.58);
+  ctx.fillStyle = "#050508";
+  ctx.fillRect(0, size * 0.78, size, size * 0.22);
+}
+
+function runes(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  ctx.strokeStyle = "rgba(90, 255, 180, 0.75)";
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 7; i += 1) {
+    const x = size * (0.18 + rng() * 0.64);
+    const y = size * (0.25 + rng() * 0.45);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 16, y + 28);
+    ctx.lineTo(x - 10, y + 40);
+    ctx.moveTo(x + 4, y + 12);
+    ctx.lineTo(x + 22, y + 8);
+    ctx.stroke();
+  }
+}
+
+function fog(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  for (let i = 0; i < 5; i += 1) {
+    const y = size * (0.35 + rng() * 0.45);
+    const fogBand = ctx.createLinearGradient(0, y - 40, 0, y + 50);
+    fogBand.addColorStop(0, "rgba(180, 190, 200, 0)");
+    fogBand.addColorStop(0.5, `rgba(160, 170, 180, ${0.05 + rng() * 0.08})`);
+    fogBand.addColorStop(1, "rgba(180, 190, 200, 0)");
+    ctx.fillStyle = fogBand;
+    ctx.fillRect(0, y - 40, size, 90);
+  }
+}
+
+function grain(ctx: CanvasRenderingContext2D, size: number, rng: () => number) {
+  for (let i = 0; i < 1800; i += 1) {
+    const shade = Math.floor(rng() * 255);
+    ctx.fillStyle = `rgba(${shade}, ${shade}, ${shade}, 0.05)`;
+    ctx.fillRect(rng() * size, rng() * size, 2, 2);
+  }
+}
+
+function vignette(ctx: CanvasRenderingContext2D, size: number) {
+  const edge = ctx.createRadialGradient(size / 2, size / 2, size * 0.25, size / 2, size / 2, size * 0.72);
+  edge.addColorStop(0, "rgba(0,0,0,0)");
+  edge.addColorStop(1, "rgba(0,0,0,0.72)");
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, size, size);
+}

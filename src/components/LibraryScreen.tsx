@@ -8,12 +8,16 @@ export function LibraryScreen({
   onOpen,
   onRename,
   onDelete,
+  onLostWorld,
+  forming,
 }: {
   projects: ProjectFile[];
   onCreate: (name: string) => void;
   onOpen: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
+  onLostWorld: () => void;
+  forming: boolean;
 }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -46,8 +50,9 @@ export function LibraryScreen({
                 >
                   <span className="file-name">{project.name}</span>
                   <span className="file-meta">
-                    {Object.keys(project.squares).length}{" "}
-                    {Object.keys(project.squares).length === 1 ? "square" : "squares"} · {formatWhen(project.updatedAt)}
+                    {project.lostWorld
+                      ? formatWhen(project.updatedAt)
+                      : `${Object.keys(project.squares).length} ${Object.keys(project.squares).length === 1 ? "square" : "squares"} · ${formatWhen(project.updatedAt)}`}
                   </span>
                 </button>
                 <div className="file-actions">
@@ -71,6 +76,15 @@ export function LibraryScreen({
         )}
       </div>
       <div className="library-footer">
+        <button
+          type="button"
+          className="btn ghost"
+          data-testid="lost-world"
+          disabled={forming}
+          onClick={onLostWorld}
+        >
+          {forming ? "The world is forming…" : "Lost World"}
+        </button>
         <button
           type="button"
           className="btn primary"

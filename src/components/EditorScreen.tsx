@@ -39,7 +39,15 @@ import { buildViewerHtml, toViewerSquares } from "../lib/viewerHtml";
 type CountDialog = { squareId: string; mode: "first" | "edit" };
 type ConfirmRemoval = { squareId: string; count: number; squares: number; mediaCount: number };
 
-export function EditorScreen({ projectId, onBack }: { projectId: string; onBack: () => void }) {
+export function EditorScreen({
+  projectId,
+  onBack,
+  startInViewer = false,
+}: {
+  projectId: string;
+  onBack: () => void;
+  startInViewer?: boolean;
+}) {
   const [project, setProject] = useState<ProjectFile | null>(null);
   const [media, setMedia] = useState<MediaRecord[]>([]);
   const [missing, setMissing] = useState(false);
@@ -102,6 +110,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
         setProject(loaded.project);
         setMedia(loaded.media);
         setReady(true);
+        if (startInViewer) setViewerId(loaded.project.rootId);
         const pending = Object.values(loaded.project.squares).find((square) => square.media && !square.branchesChosen);
         if (pending) setCountDialog({ squareId: pending.id, mode: "first" });
       } catch (error) {
@@ -111,7 +120,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
     return () => {
       cancel = true;
     };
-  }, [projectId]);
+  }, [projectId, startInViewer]);
 
   useEffect(() => {
     if (!ready || !project) return;

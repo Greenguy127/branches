@@ -28,7 +28,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: "branches-links",
+        cacheId: "branches-lost-world",
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
         navigateFallback: "index.html",

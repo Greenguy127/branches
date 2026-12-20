@@ -32,6 +32,8 @@ export interface ProjectFile {
   nextNumber: number;
   rootId: string;
   squares: Record<string, Square>;
+  /** When true, branch labels omit the sibling total. */
+  lostWorld?: boolean;
 }
 
 export interface MediaRecord {

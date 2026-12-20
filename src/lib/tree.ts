@@ -86,6 +86,7 @@ export function branchDesignation(project: ProjectFile, squareId: string): strin
   const square = mustSquare(project, squareId);
   if (!square.parentId || square.branchIndex == null) return null;
   const parent = mustSquare(project, square.parentId);
+  if (project.lostWorld) return `Branch ${square.branchIndex}`;
   return `Branch ${square.branchIndex} of ${parent.childIds.length}`;
 }
 
@@ -254,6 +255,7 @@ export function parseProject(input: string | unknown): ProjectFile {
     rootId: data.rootId,
     squares,
   };
+  if (data.lostWorld === true) project.lostWorld = true;
   const root = project.squares[project.rootId];
   if (!root) throw new Error("This file has no starting square.");
   if (root.parentId !== null) throw new Error("This file could not be read.");

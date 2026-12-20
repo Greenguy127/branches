@@ -7,6 +7,7 @@ Everything a person makes stays on their phone (IndexedDB). The server does not 
 ## Using it
 
 - **New file** starts a separate tree. Square 1 is the root.
+- **Lost World** on the file screen makes a new file and opens it on Square 1. The world is generated on the phone. Branch links in that file do not say how many branches there are.
 - **Tap** a square to add a photo, GIF, or video, or to replace what is already there. The first time a square is filled, the app asks how many squares should connect to it. `0` is a leaf. Replacing media later does not ask again.
 - **Hold** a square to name it or to change that number. A name is optional. If the branches you would drop contain photos or videos, Branches asks before removing them. Square numbers are kept, so Square 7 stays Square 7.
 - Each child is labelled from its parent, for example `Branch 2 of 3`. When a square has a name, that name is what the full-screen link says, with the branch number underneath.

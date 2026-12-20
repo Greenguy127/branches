@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { EditorScreen } from "./components/EditorScreen";
 import { LibraryScreen } from "./components/LibraryScreen";
 import { getStore } from "./lib/storage";
+import { buildLostWorld, lostWorldName, paintLostWorld } from "./lib/lostWorld";
 import { createProject, renameProject } from "./lib/tree";
 import type { ProjectFile } from "./lib/types";
 
@@ -9,6 +10,8 @@ export function App() {
   const [projects, setProjects] = useState<ProjectFile[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
+  const [forming, setForming] = useState(false);
+  const [startInViewer, setStartInViewer] = useState(false);
 
   async function refresh() {
     const store = await getStore();
@@ -32,6 +35,26 @@ export function App() {
       setOpenId(project.id);
     } catch (error) {
       setBanner(error instanceof Error ? error.message : "Could not create the file.");
+    }
+  }
+
+  async function onLostWorld() {
+    if (forming) return;
+    setForming(true);
+    try {
+      const store = await getStore();
+      const existing = (await store.list()).map((project) => project.name);
+      const built = buildLostWorld({ name: lostWorldName(existing) });
+      const media = await paintLostWorld(built.project, built.seeds);
+      for (const record of media) await store.saveMedia(record);
+      await store.saveProject(built.project);
+      await refresh();
+      setStartInViewer(true);
+      setOpenId(built.project.id);
+    } catch (error) {
+      setBanner(error instanceof Error ? error.message : "Could not open the Lost World.");
+    } finally {
+      setForming(false);
     }
   }
 
@@ -70,13 +93,26 @@ export function App() {
       {openId ? (
         <EditorScreen
           projectId={openId}
+          startInViewer={startInViewer}
           onBack={() => {
             setOpenId(null);
+            setStartInViewer(false);
             void refresh();
           }}
         />
       ) : projects ? (
-        <LibraryScreen projects={projects} onCreate={onCreate} onOpen={setOpenId} onRename={onRename} onDelete={onDelete} />
+        <LibraryScreen
+          projects={projects}
+          onCreate={onCreate}
+          onOpen={(id) => {
+            setStartInViewer(false);
+            setOpenId(id);
+          }}
+          onRename={onRename}
+          onDelete={onDelete}
+          onLostWorld={() => void onLostWorld()}
+          forming={forming}
+        />
       ) : (
         <p className="empty-copy">Opening…</p>
       )}
