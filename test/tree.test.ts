@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { layoutTree, NODE_H, NODE_W } from "../src/lib/layout";
 import { exportWarning, HTML_WARN_BYTES } from "../src/lib/media";
 import {
+  addLink,
   applyBranchCount,
   assignMedia,
   branchDesignation,
@@ -12,6 +13,7 @@ import {
   removalPlan,
   renameProject,
   serializeProject,
+  removeLink,
   setSquareLabel,
   squareTitle,
   viewerTitle,
@@ -153,6 +155,47 @@ describe("square names", () => {
     const loaded = parseProject(raw);
     expect(loaded.squares[loaded.rootId].label).toBe("");
     expect(viewerTitle(loaded, loaded.rootId).title).toBe("Square 1");
+  });
+});
+
+describe("custom links", () => {
+  it("connects existing boxes without changing branch counts", () => {
+    let project = createProject("Trip");
+    project = applyBranchCount(project, project.rootId, 2).project;
+    const [first, second] = project.squares[project.rootId].childIds;
+    const linked = addLink(project, first, second);
+    expect(linked.error).toBeNull();
+    project = linked.project;
+    expect(project.squares[first].linkIds).toEqual([second]);
+    expect(branchDesignation(project, first)).toBe("Branch 1 of 2");
+    expect(branchDesignation(project, second)).toBe("Branch 2 of 2");
+    expect(addLink(project, first, second).error).toMatch(/already/);
+    expect(addLink(project, first, first).error).toMatch(/different/);
+    project = removeLink(project, first, second);
+    expect(project.squares[first].linkIds).toEqual([]);
+  });
+
+  it("keeps a cycle from breaking layout, load, or branch removal", () => {
+    let project = createProject("Loop");
+    project = applyBranchCount(project, project.rootId, 2).project;
+    const [first, second] = project.squares[project.rootId].childIds;
+    project = addLink(project, second, project.rootId).project;
+    project = addLink(project, first, second).project;
+    const layout = layoutTree(project);
+    expect(layout.links).toHaveLength(2);
+    expect(layout.edges).toHaveLength(2);
+    const restored = parseProject(serializeProject(project));
+    expect(restored.squares[second].linkIds).toEqual([project.rootId]);
+    project = applyBranchCount(project, project.rootId, 1).project;
+    expect(project.squares[second]).toBeUndefined();
+    expect(project.squares[first].linkIds).toEqual([]);
+  });
+
+  it("loads an older file that has no custom links", () => {
+    const project = createProject("Old");
+    const raw = JSON.parse(serializeProject(project)) as { squares: Record<string, { linkIds?: string[] }> };
+    for (const square of Object.values(raw.squares)) delete square.linkIds;
+    expect(parseProject(raw).squares[project.rootId].linkIds).toEqual([]);
   });
 });
 

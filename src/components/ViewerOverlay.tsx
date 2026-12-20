@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { branchLinkParts, viewerTitle } from "../lib/tree";
+import { branchLinkParts, customLinkParts, viewerTitle } from "../lib/tree";
 import type { ProjectFile } from "../lib/types";
 import { isVideoMime } from "../lib/media";
 
@@ -8,11 +8,15 @@ export function ViewerOverlay({
   startId,
   urls,
   onClose,
+  onConnect,
+  onRemoveLink,
 }: {
   project: ProjectFile;
   startId: string;
   urls: Record<string, string>;
   onClose: () => void;
+  onConnect: (sourceId: string) => void;
+  onRemoveLink: (fromId: string, toId: string) => void;
 }) {
   const [stack, setStack] = useState<string[]>([startId]);
   const currentId = stack[stack.length - 1];
@@ -62,6 +66,41 @@ export function ViewerOverlay({
               </button>
             );
           })}
+          {(square.linkIds ?? []).map((targetId) => {
+            const target = project.squares[targetId];
+            if (!target) return null;
+            const link = customLinkParts(project, targetId);
+            return (
+              <div className="link-row" key={`link-${targetId}`}>
+                <button
+                  type="button"
+                  className="branch"
+                  data-testid="custom-link"
+                  onClick={() => setStack((prev) => [...prev, targetId])}
+                >
+                  <span className="branch-name">{link.label}</span>
+                  {link.detail && <span className="branch-detail">{link.detail}</span>}
+                </button>
+                <button
+                  type="button"
+                  className="link-remove"
+                  data-testid="remove-link"
+                  aria-label={`Remove link to ${link.label}`}
+                  onClick={() => onRemoveLink(square.id, targetId)}
+                >
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="branch connect-box"
+            data-testid="connect-box"
+            onClick={() => onConnect(square.id)}
+          >
+            Connect to another box
+          </button>
         </div>
       </div>
     </div>

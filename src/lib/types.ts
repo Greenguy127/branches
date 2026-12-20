@@ -19,6 +19,8 @@ export interface Square {
   /** True after the branch-count question has been answered for this square. */
   branchesChosen: boolean;
   childIds: string[];
+  /** Extra connections to existing squares. Not part of the branch tree. */
+  linkIds: string[];
 }
 
 export interface ProjectFile {

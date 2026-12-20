@@ -28,6 +28,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cacheId: "branches-links",
+        cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
         navigateFallback: "index.html",
         navigateFallbackDenylist: [/^\/api\//],

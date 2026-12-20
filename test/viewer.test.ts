@@ -1,6 +1,6 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
-import { applyBranchCount, assignMedia, createProject, setSquareLabel } from "../src/lib/tree";
+import { addLink, applyBranchCount, assignMedia, createProject, setSquareLabel } from "../src/lib/tree";
 import { buildViewerHtml, toViewerSquares } from "../src/lib/viewerHtml";
 
 const GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -102,6 +102,31 @@ describe("HTML export", () => {
     button.click();
     expect(window.document.getElementById("current")?.textContent).toBe(hostile);
     expect(window.document.getElementById("detail")?.textContent).toBe("Branch 1 of 1 · Square 2");
+    await window.happyDOM.abort();
+  });
+
+  it("follows a custom link in the exported viewer", async () => {
+    let project = createProject("Links");
+    project = applyBranchCount(project, project.rootId, 2).project;
+    const [first, second] = project.squares[project.rootId].childIds;
+    project = setSquareLabel(project, second, "Porch");
+    project = addLink(project, first, second).project;
+    const html = buildViewerHtml({
+      title: "Links",
+      rootId: project.rootId,
+      squares: toViewerSquares(project, () => null),
+    });
+    const window = new Window({ settings: { enableJavaScriptEvaluation: true } });
+    window.document.write(html);
+    window.document.close();
+    await window.happyDOM.waitUntilComplete();
+    (window.document.querySelector(".branch") as HTMLButtonElement).click();
+    const custom = [...window.document.querySelectorAll(".branch")].find((button) =>
+      button.textContent?.includes("Porch"),
+    ) as HTMLButtonElement;
+    expect(custom.querySelector(".branch-detail")?.textContent).toBe("Link");
+    custom.click();
+    expect(window.document.getElementById("current")?.textContent).toBe("Porch");
     await window.happyDOM.abort();
   });
 });

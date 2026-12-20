@@ -20,9 +20,19 @@ export interface LayoutEdge {
   midY: number;
 }
 
+export interface LayoutLink {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  cx: number;
+  cy: number;
+}
+
 export interface TreeLayout {
   boxes: LayoutBox[];
   edges: LayoutEdge[];
+  links: LayoutLink[];
   width: number;
   height: number;
 }
@@ -79,9 +89,35 @@ export function layoutTree(project: ProjectFile): TreeLayout {
   for (const box of boxes) {
     maxDepth = Math.max(maxDepth, Math.round((box.y - PAD) / (NODE_H + GAP_Y)));
   }
+  const byId = new Map(boxes.map((box) => [box.id, box]));
+  const links: LayoutLink[] = [];
+  for (const square of Object.values(project.squares)) {
+    const from = byId.get(square.id);
+    if (!from) continue;
+    for (const targetId of square.linkIds ?? []) {
+      const to = byId.get(targetId);
+      if (!to || targetId === square.id) continue;
+      const x1 = from.x + NODE_W / 2;
+      const y1 = from.y + NODE_H / 2;
+      const x2 = to.x + NODE_W / 2;
+      const y2 = to.y + NODE_H / 2;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      links.push({
+        x1,
+        y1,
+        x2,
+        y2,
+        cx: (x1 + x2) / 2 + (-dy / len) * 36,
+        cy: (y1 + y2) / 2 + (dx / len) * 36,
+      });
+    }
+  }
   return {
     boxes,
     edges,
+    links,
     width: rootSlot + PAD * 2,
     height: PAD + (maxDepth + 1) * NODE_H + maxDepth * GAP_Y + PAD,
   };

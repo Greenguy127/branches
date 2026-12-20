@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { openBranchesStore, type BranchesStore } from "../src/lib/storage";
-import { applyBranchCount, assignMedia, branchDesignation, createProject, renameProject, setSquareLabel } from "../src/lib/tree";
+import { addLink, applyBranchCount, assignMedia, branchDesignation, createProject, renameProject, setSquareLabel } from "../src/lib/tree";
 
 const stores: BranchesStore[] = [];
 
@@ -34,11 +34,14 @@ describe("saved files", () => {
     expect(names).toEqual(["Alpha", "Beta"]);
 
     first = setSquareLabel(first, child, "Porch");
+    const other = first.squares[first.rootId].childIds[1];
+    first = addLink(first, child, other).project;
     await store.saveProject(first);
 
     const loaded = await store.load(first.id);
     expect(loaded?.project.squares[child].number).toBe(2);
     expect(loaded?.project.squares[child].label).toBe("Porch");
+    expect(loaded?.project.squares[child].linkIds).toEqual([other]);
     expect(branchDesignation(loaded!.project, child)).toBe("Branch 1 of 2");
     expect(await loaded!.media[0].blob.text()).toBe("png-bytes");
 

@@ -23,10 +23,12 @@ import {
 } from "../lib/media";
 import { getStore } from "../lib/storage";
 import {
+  addLink,
   applyBranchCount,
   assignMedia,
   branchDesignation,
   removalPlan,
+  removeLink,
   setSquareLabel,
   squareHeading,
   squareTitle,
@@ -48,6 +50,9 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
   const [countDialog, setCountDialog] = useState<CountDialog | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRemoval | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
+  const [pickFrom, setPickFrom] = useState<string | null>(null);
+  const pickFromRef = useRef<string | null>(null);
+  pickFromRef.current = pickFrom;
   const [exportOpen, setExportOpen] = useState(false);
   const [readyExport, setReadyExport] = useState<{
     filename: string;
@@ -131,7 +136,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
   useLayoutEffect(() => {
     if (!ready) return;
     if (!userMoved.current) fit();
-  }, [ready, project?.id, layout?.width, layout?.height]);
+  }, [ready, project?.id, layout?.width, layout?.height, pickFrom]);
 
   useEffect(() => {
     const input = fileRef.current;
@@ -219,7 +224,26 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
     longTimer.current = null;
   }
 
+  function chooseTarget(squareId: string) {
+    const sourceId = pickFromRef.current;
+    const current = projectRef.current;
+    if (!sourceId || !current) return;
+    const result = addLink(current, sourceId, squareId);
+    if (result.error) {
+      setBanner(result.error);
+      return;
+    }
+    projectRef.current = result.project;
+    setProject(result.project);
+    setPickFrom(null);
+    setBanner(null);
+  }
+
   function registerTap(squareId: string) {
+    if (pickFromRef.current) {
+      chooseTarget(squareId);
+      return;
+    }
     const now = performance.now();
     const previous = lastTap.current;
     if (previous && previous.id === squareId && now - previous.time < 320) {
@@ -422,7 +446,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
     }
     pan.current = { id: event.pointerId, x: event.clientX, y: event.clientY, ox: event.clientX, oy: event.clientY, moved: false };
     const hit = hitTest(event.clientX, event.clientY);
-    if (hit) {
+    if (hit && !pickFromRef.current) {
       longTimer.current = window.setTimeout(() => {
         suppressTap.current = true;
         pan.current = null;
@@ -543,6 +567,14 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
           </button>
         </div>
       )}
+      {pickFrom && project.squares[pickFrom] && (
+        <div className="pick-banner" data-testid="pick-banner">
+          <p>Tap the box to connect to (from {squareHeading(project.squares[pickFrom])})</p>
+          <button type="button" data-testid="pick-cancel" onClick={() => setPickFrom(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
       <div
         className="canvas"
         ref={canvasRef}
@@ -565,6 +597,13 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
                 d={`M ${edge.x1} ${edge.y1} V ${edge.midY} H ${edge.x2} V ${edge.y2}`}
               />
             ))}
+            {layout.links.map((link, index) => (
+              <path
+                key={`link-${index}-${link.x1}-${link.y2}`}
+                className="cross-link"
+                d={`M ${link.x1} ${link.y1} Q ${link.cx} ${link.cy} ${link.x2} ${link.y2}`}
+              />
+            ))}
           </svg>
           {layout.boxes.map((box) => {
             const square = project.squares[box.id];
@@ -575,7 +614,7 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
             return (
               <div
                 key={square.id}
-                className={`square${url ? " is-filled" : ""}${menuId === square.id ? " is-active" : ""}`}
+                className={`square${url ? " is-filled" : ""}${menuId === square.id ? " is-active" : ""}${pickFrom === square.id ? " is-source" : ""}`}
                 style={{ left: box.x, top: box.y, width: NODE_W, height: NODE_H }}
                 data-testid="square"
                 data-square-number={square.number}
@@ -773,7 +812,24 @@ export function EditorScreen({ projectId, onBack }: { projectId: string; onBack:
         </Sheet>
       )}
       {viewerId && (
-        <ViewerOverlay project={project} startId={viewerId} urls={urls} onClose={() => setViewerId(null)} />
+        <ViewerOverlay
+          project={project}
+          startId={viewerId}
+          urls={urls}
+          onClose={() => setViewerId(null)}
+          onConnect={(sourceId) => {
+            setViewerId(null);
+            setPickFrom(sourceId);
+            userMoved.current = false;
+          }}
+          onRemoveLink={(fromId, toId) => {
+            const current = projectRef.current;
+            if (!current) return;
+            const next = removeLink(current, fromId, toId);
+            projectRef.current = next;
+            setProject(next);
+          }}
+        />
       )}
     </div>
   );

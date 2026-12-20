@@ -1,4 +1,4 @@
-import { branchLinkParts, viewerTitle } from "./tree";
+import { branchLinkParts, customLinkParts, viewerTitle } from "./tree";
 import type { ProjectFile } from "./types";
 import { isVideoMime } from "./media";
 
@@ -37,7 +37,12 @@ export function toViewerSquares(
         detail: view.detail,
         mediaSrc,
         mediaKind,
-        childLinks: square.childIds.map((id) => ({ id, ...branchLinkParts(project, id) })),
+        childLinks: [
+          ...square.childIds.map((id) => ({ id, ...branchLinkParts(project, id) })),
+          ...(square.linkIds ?? []).flatMap((id) =>
+            project.squares[id] ? [{ id, ...customLinkParts(project, id) }] : [],
+          ),
+        ],
       };
     });
 }

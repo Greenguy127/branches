@@ -155,6 +155,24 @@ button { cursor: pointer; }
 .world { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
 .edges { position: absolute; inset: 0; overflow: visible; }
 .edges path { fill: none; stroke: var(--line); stroke-width: 2; }
+.edges path.cross-link { stroke: #d8d8d8; stroke-dasharray: 7 6; }
+.square.is-source { outline: 3px solid #fff; outline-offset: 3px; }
+.pick-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #161616;
+  border-bottom: 1px solid #2a2a2a;
+}
+.pick-banner p { margin: 0; flex: 1; font-size: 16px; line-height: 1.35; }
+.pick-banner button {
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid #3a3a3a;
+  background: #101010;
+}
 .square {
   position: absolute;
   border: 2px solid #f4f4f4;
@@ -297,6 +315,19 @@ label.btn { justify-content: center; }
 .viewer-branches { display: flex; flex-direction: column; }
 .branch-detail { color: #9a9a9a; font-size: 13px; }
 .branch { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+.link-row { display: flex; gap: 8px; align-items: stretch; }
+.link-row .branch { flex: 1; margin-top: 10px; }
+.link-remove {
+  margin-top: 10px;
+  min-width: 88px;
+  min-height: 56px;
+  border-radius: 14px;
+  border: 1px solid #5a3a34;
+  background: transparent;
+  color: var(--danger);
+  font-size: 16px;
+}
+.connect-box { justify-content: center; align-items: center; }
 .sr-only {
   position: absolute;
   width: 1px;

@@ -61,6 +61,7 @@ export function createProject(name: string, now = Date.now()): ProjectFile {
     label: "",
     branchesChosen: false,
     childIds: [],
+    linkIds: [],
   };
   return {
     version: 1,
@@ -167,6 +168,7 @@ export function applyBranchCount(
       label: "",
       branchesChosen: false,
       childIds: [],
+      linkIds: [],
     };
     square.childIds.push(id);
   }
@@ -176,8 +178,53 @@ export function applyBranchCount(
     child.parentId = squareId;
   });
   square.branchesChosen = true;
+  pruneLinks(next);
   next.updatedAt = now;
   return { project: next, removedMediaIds };
+}
+
+export function addLink(
+  project: ProjectFile,
+  fromId: string,
+  toId: string,
+  now = Date.now(),
+): { project: ProjectFile; error: string | null } {
+  if (fromId === toId) return { project, error: "Pick a different box." };
+  const from = project.squares[fromId];
+  const to = project.squares[toId];
+  if (!from || !to) return { project, error: "That box is gone." };
+  if (from.childIds.includes(toId) || from.linkIds.includes(toId)) {
+    return { project, error: "Those boxes are already connected." };
+  }
+  const next = structuredClone(project);
+  next.squares[fromId].linkIds.push(toId);
+  next.updatedAt = now;
+  return { project: next, error: null };
+}
+
+export function removeLink(project: ProjectFile, fromId: string, toId: string, now = Date.now()): ProjectFile {
+  const next = structuredClone(project);
+  const from = mustSquare(next, fromId);
+  from.linkIds = from.linkIds.filter((id) => id !== toId);
+  next.updatedAt = now;
+  return next;
+}
+
+export function customLinkParts(project: ProjectFile, squareId: string): BranchLinkParts {
+  const square = mustSquare(project, squareId);
+  return { label: squareHeading(square), detail: "Link" };
+}
+
+function pruneLinks(project: ProjectFile): void {
+  const ids = new Set(Object.keys(project.squares));
+  for (const square of Object.values(project.squares)) {
+    const kept: string[] = [];
+    for (const id of square.linkIds) {
+      if (id === square.id || !ids.has(id) || kept.includes(id)) continue;
+      kept.push(id);
+    }
+    square.linkIds = kept;
+  }
 }
 
 export function serializeProject(project: ProjectFile): string {
@@ -232,6 +279,7 @@ export function parseProject(input: string | unknown): ProjectFile {
   }
   const maxNumber = Math.max(...Object.values(project.squares).map((square) => square.number));
   if (project.nextNumber <= maxNumber) project.nextNumber = maxNumber + 1;
+  pruneLinks(project);
   return project;
 }
 
@@ -260,6 +308,7 @@ function normalizeSquare(id: string, value: unknown): Square {
     label: typeof square.label === "string" ? cleanSquareLabel(square.label) : "",
     branchesChosen: Boolean(square.branchesChosen),
     childIds,
+    linkIds: Array.isArray(square.linkIds) ? square.linkIds.map(String) : [],
   };
 }
 
