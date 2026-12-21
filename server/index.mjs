@@ -23,6 +23,23 @@ export function createApp() {
     res.status(200).json({ ok: true });
   });
 
+  app.get("/api/openverse-image/:id", async (req, res) => {
+    const id = String(req.params.id || "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      res.status(400).json({ error: "Unknown image." });
+      return;
+    }
+    try {
+      const image = await fetchOpenverseImage(id);
+      res.status(200);
+      res.setHeader("Content-Type", image.type);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.send(image.bytes);
+    } catch {
+      res.status(502).json({ error: "Could not fetch that image." });
+    }
+  });
+
   app.post("/api/apk", async (req, res) => {
     if (busy) {
       res.status(429).json({ error: "Another APK is being built. Try again in a moment." });
@@ -135,6 +152,52 @@ async function receiveUpload(req, wwwDir) {
   if (failed) throw failed;
   if (!fields.appId) throw new Error("Missing project id.");
   return { label: fields.label || "Branches", appId: fields.appId };
+}
+
+const OPENVERSE_IMAGE_LIMIT = 8 * 1024 * 1024;
+
+async function fetchOpenverseImage(id) {
+  const thumb = await readRemoteImage(`https://api.openverse.org/v1/images/${id}/thumb/?full_size=true`);
+  if (thumb) return thumb;
+  const detailResponse = await fetch(`https://api.openverse.org/v1/images/${id}/`, {
+    headers: { Accept: "application/json" },
+    redirect: "error",
+  });
+  if (!detailResponse.ok) throw new Error("detail");
+  const detail = await detailResponse.json();
+  const source = typeof detail.url === "string" ? detail.url : "";
+  if (!allowedImageUrl(source)) throw new Error("host");
+  const original = await readRemoteImage(source);
+  if (!original) throw new Error("image");
+  return original;
+}
+
+function allowedImageUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host === "127.0.0.1" || host === "::1") return false;
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|169\.254\.)/.test(host)) return false;
+  return true;
+}
+
+async function readRemoteImage(url) {
+  const response = await fetch(url, { redirect: "follow", headers: { Accept: "image/*" } });
+  if (!response.ok) return null;
+  const finalUrl = response.url || url;
+  if (!allowedImageUrl(finalUrl) && !finalUrl.startsWith("https://api.openverse.org/")) return null;
+  const type = response.headers.get("content-type") || "";
+  if (!type.startsWith("image/")) return null;
+  const length = Number(response.headers.get("content-length") || "0");
+  if (length > OPENVERSE_IMAGE_LIMIT) return null;
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length < 32 || bytes.length > OPENVERSE_IMAGE_LIMIT) return null;
+  return { type: type.split(";")[0], bytes };
 }
 
 function filenameFromLabel(label) {

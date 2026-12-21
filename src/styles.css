@@ -315,6 +315,7 @@ label.btn { justify-content: center; }
 }
 .viewer-caption { margin: 4px 48px 0 4px; color: #f4f4f4; font-size: 20px; }
 .viewer-detail { margin: 2px 8px 0; color: #9a9a9a; font-size: 14px; }
+.viewer-credit { margin: 4px 8px 0; color: #7a7a7a; font-size: 12px; line-height: 1.35; }
 .viewer-branches { display: flex; flex-direction: column; }
 .branch-detail { color: #9a9a9a; font-size: 13px; }
 .branch { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }

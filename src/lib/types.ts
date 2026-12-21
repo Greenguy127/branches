@@ -7,6 +7,13 @@ export interface MediaRef {
   name: string;
 }
 
+export interface ImageCredit {
+  title: string;
+  creator: string;
+  license: string;
+  sourceUrl: string;
+}
+
 export interface Square {
   id: string;
   number: number;
@@ -21,6 +28,8 @@ export interface Square {
   childIds: string[];
   /** Extra connections to existing squares. Not part of the branch tree. */
   linkIds: string[];
+  /** Openverse attribution for a downloaded picture. Absent for drawn or user images. */
+  credit?: ImageCredit;
 }
 
 export interface ProjectFile {

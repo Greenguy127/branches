@@ -10,6 +10,7 @@ export interface ViewerSquare {
   mediaSrc: string | null;
   mediaKind: "image" | "video" | null;
   childLinks: { id: string; label: string; detail: string | null }[];
+  credit: string | null;
 }
 
 export function toViewerSquares(
@@ -37,6 +38,9 @@ export function toViewerSquares(
         detail: view.detail,
         mediaSrc,
         mediaKind,
+        credit: square.credit
+          ? `${square.credit.title} · ${square.credit.creator} · ${square.credit.license}`
+          : null,
         childLinks: [
           ...square.childIds.map((id) => ({ id, ...branchLinkParts(project, id) })),
           ...(square.linkIds ?? []).flatMap((id) =>
@@ -82,6 +86,8 @@ export function buildViewerHtml(options: {
   #current { margin: 4px 48px 0 4px; color: #f4f4f4; font-size: 20px; }
   #detail { margin: 2px 48px 4px 4px; color: #9a9a9a; font-size: 14px; }
   #detail[hidden] { display: none; }
+  #credit { margin: 2px 8px 4px; color: #7d7d7d; font-size: 12px; line-height: 1.3; }
+  #credit[hidden] { display: none; }
   .branch { min-height: 56px; border-radius: 14px; border: 1px solid #2a2a2a; background: #141414; color: #f4f4f4; font-size: 17px; text-align: left; padding: 12px 16px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
   .branch-detail { color: #9a9a9a; font-size: 13px; }
 </style>
@@ -93,6 +99,7 @@ export function buildViewerHtml(options: {
   <div id="panel">
     <p id="current"></p>
     <p id="detail" hidden></p>
+    <p id="credit" hidden></p>
     <div id="branches"></div>
   </div>
 </div>
@@ -120,6 +127,14 @@ export function buildViewerHtml(options: {
     } else {
       detailEl.hidden = true;
       detailEl.textContent = "";
+    }
+    var creditEl = document.getElementById("credit");
+    if (sq.credit) {
+      creditEl.hidden = false;
+      creditEl.textContent = sq.credit;
+    } else {
+      creditEl.hidden = true;
+      creditEl.textContent = "";
     }
     while (mediaEl.firstChild) mediaEl.removeChild(mediaEl.firstChild);
     if (sq.mediaSrc && sq.mediaKind === "video") {

@@ -50,6 +50,11 @@ export function ViewerOverlay({
           {view.title}
         </p>
         {view.detail && <p className="viewer-detail">{view.detail}</p>}
+        {square.credit && (
+          <p className="viewer-credit" data-testid="image-credit">
+            {square.credit.title} · {square.credit.creator} · {square.credit.license}
+          </p>
+        )}
         <div className="viewer-branches">
           {square.childIds.map((childId) => {
             const link = branchLinkParts(project, childId);

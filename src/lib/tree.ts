@@ -1,4 +1,4 @@
-import { MAX_BRANCHES, SQUARE_LABEL_MAX, type MediaRef, type ProjectFile, type Square } from "./types";
+import { MAX_BRANCHES, SQUARE_LABEL_MAX, type ImageCredit, type MediaRef, type ProjectFile, type Square } from "./types";
 
 export function uid(): string {
   return crypto.randomUUID();
@@ -311,6 +311,26 @@ function normalizeSquare(id: string, value: unknown): Square {
     branchesChosen: Boolean(square.branchesChosen),
     childIds,
     linkIds: Array.isArray(square.linkIds) ? square.linkIds.map(String) : [],
+    credit: readCredit(square.credit),
+  };
+}
+
+function readCredit(value: unknown): Square["credit"] {
+  if (!value || typeof value !== "object") return undefined;
+  const credit = value as Partial<ImageCredit>;
+  if (
+    typeof credit.title !== "string" ||
+    typeof credit.creator !== "string" ||
+    typeof credit.license !== "string" ||
+    typeof credit.sourceUrl !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    title: credit.title.slice(0, 180),
+    creator: credit.creator.slice(0, 120),
+    license: credit.license.slice(0, 40),
+    sourceUrl: credit.sourceUrl.slice(0, 400),
   };
 }
 

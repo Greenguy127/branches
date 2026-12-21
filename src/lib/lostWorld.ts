@@ -119,22 +119,130 @@ export function buildLostWorld(options: { seed?: number; name?: string; now?: nu
   return { project, seeds };
 }
 
-export async function paintLostWorld(project: ProjectFile, seeds: Record<string, number>): Promise<MediaRecord[]> {
+const QUERIES = [
+  "dinosaur skeleton",
+  "fossil",
+  "tyrannosaurus",
+  "prehistoric jungle",
+  "tar pit",
+  "volcano eruption",
+  "mammoth",
+  "giant insect",
+  "deep sea creature",
+  "skull cave",
+  "nebula",
+  "dark galaxy",
+  "eclipse",
+  "black hole",
+  "alien landscape",
+  "ancient monolith",
+  "tentacle",
+  "eerie fog forest",
+];
+
+interface OpenverseHit {
+  id: string;
+  title: string;
+  creator: string;
+  license: string;
+  license_version?: string;
+  foreign_landing_url?: string;
+  url?: string;
+  width?: number;
+  height?: number;
+}
+
+export async function paintLostWorld(
+  project: ProjectFile,
+  seeds: Record<string, number>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<MediaRecord[]> {
   const records: MediaRecord[] = [];
+  const used = new Set<string>();
+  const cache = new Map<string, OpenverseHit[]>();
+  const rng = mulberry32(seeds[project.rootId] ?? 1);
   for (const square of Object.values(project.squares)) {
-    const blob = await renderLostImage(seeds[square.id] ?? square.number * 997);
+    const found = await findOpenverseImage(rng, used, cache, fetchImpl);
+    const downloaded = found ? await downloadOpenverseImage(found.id, fetchImpl) : null;
+    const blob = downloaded ?? (await renderLostImage(seeds[square.id] ?? square.number * 997));
+    const mime = downloaded?.type || "image/jpeg";
     const id = uid();
-    square.media = { id, mime: "image/jpeg", name: `${square.label || "lost"}.jpg` };
+    square.media = { id, mime, name: `${square.label || "lost"}.jpg` };
+    if (found && downloaded) {
+      square.credit = {
+        title: found.title || "Untitled",
+        creator: found.creator || "Unknown",
+        license: [found.license, found.license_version].filter(Boolean).join(" ").toUpperCase(),
+        sourceUrl: found.foreign_landing_url || found.url || `https://api.openverse.org/v1/images/${found.id}/`,
+      };
+    } else {
+      delete square.credit;
+    }
     records.push({
       id,
       projectId: project.id,
       blob,
-      mime: "image/jpeg",
+      mime,
       name: square.media.name,
     });
     await new Promise((resolve) => window.setTimeout(resolve, 0));
   }
   return records;
+}
+
+async function findOpenverseImage(
+  rng: () => number,
+  used: Set<string>,
+  cache: Map<string, OpenverseHit[]>,
+  fetchImpl: typeof fetch,
+): Promise<OpenverseHit | null> {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const query = QUERIES[Math.floor(rng() * QUERIES.length)];
+    let hits = cache.get(query);
+    if (!hits) {
+      hits = await searchOpenverse(query, fetchImpl);
+      cache.set(query, hits);
+    }
+    const open = hits.filter((hit) => !used.has(hit.id));
+    const large = open.filter((hit) => (hit.width ?? 0) >= 800 || (hit.height ?? 0) >= 800);
+    const pool = large.length ? large : open;
+    if (!pool.length) continue;
+    const hit = pool[Math.floor(rng() * pool.length)];
+    used.add(hit.id);
+    return hit;
+  }
+  return null;
+}
+
+async function searchOpenverse(query: string, fetchImpl: typeof fetch): Promise<OpenverseHit[]> {
+  try {
+    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=20&mature=false`;
+    const response = await fetchImpl(url);
+    if (!response.ok) return [];
+    const data = (await response.json()) as { results?: OpenverseHit[] };
+    return Array.isArray(data.results) ? data.results.filter((hit) => typeof hit.id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+async function downloadOpenverseImage(id: string, fetchImpl: typeof fetch): Promise<Blob | null> {
+  const direct = `https://api.openverse.org/v1/images/${id}/thumb/?full_size=true`;
+  const fromApi = await readImage(direct, fetchImpl);
+  if (fromApi) return fromApi;
+  return readImage(`/api/openverse-image/${id}`, fetchImpl);
+}
+
+async function readImage(url: string, fetchImpl: typeof fetch): Promise<Blob | null> {
+  try {
+    const response = await fetchImpl(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    if (!blob.type.startsWith("image/") || blob.size < 32 || blob.size > 8 * 1024 * 1024) return null;
+    return blob;
+  } catch {
+    return null;
+  }
 }
 
 export function renderLostImage(seed: number, size = 1080): Promise<Blob> {
