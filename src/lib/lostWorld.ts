@@ -119,33 +119,98 @@ export function buildLostWorld(options: { seed?: number; name?: string; now?: nu
   return { project, seeds };
 }
 
-const PREHISTORIC_QUERIES = [
-  "dinosaur skeleton",
-  "fossil",
+const PREHISTORIC_CREATURES = [
+  "dinosaur",
   "tyrannosaurus",
-  "prehistoric jungle",
-  "tar pit",
-  "volcano eruption",
-  "mammoth",
+  "raptor",
+  "crocodile",
+  "komodo dragon",
+  "giant salamander",
+  "frilled lizard",
+  "monitor lizard",
+  "horseshoe crab",
+  "giant centipede",
   "giant insect",
-  "deep sea creature",
-  "skull cave",
-  "eerie fog forest",
+  "dragonfly macro",
+  "scorpion",
+  "coelacanth",
+  "shark jaws",
+  "cassowary",
+  "primeval reptiles",
+  "dinosaur model",
+  "dinosaur sculpture",
 ];
 
-const COSMIC_QUERIES = [
-  "nebula",
-  "dark galaxy",
-  "eclipse",
-  "black hole",
-  "alien landscape",
-  "ancient monolith",
-  "tentacle",
+const COSMIC_CREATURES = [
+  "anglerfish",
+  "deep sea creature",
+  "giant squid",
+  "octopus",
+  "jellyfish",
+  "isopod",
+  "hagfish",
+  "cuttlefish",
+  "nautilus",
+  "lamprey mouth",
+  "tardigrade",
+  "eyes macro",
+  "spider eyes",
+  "moth",
+  "cave creatures",
+  "bioluminescent creatures",
+];
+
+const SCENERY_QUERIES = ["nebula", "eclipse", "tar pit", "volcano"];
+
+const ANIMAL_TERMS = [
+  "dinosaur",
+  "tyrannosaurus",
+  "raptor",
+  "crocodile",
+  "komodo",
+  "salamander",
+  "lizard",
+  "horseshoe",
+  "centipede",
+  "insect",
+  "dragonfly",
+  "scorpion",
+  "coelacanth",
+  "shark",
+  "cassowary",
+  "reptile",
+  "anglerfish",
+  "squid",
+  "octopus",
+  "jellyfish",
+  "isopod",
+  "hagfish",
+  "cuttlefish",
+  "nautilus",
+  "lamprey",
+  "tardigrade",
+  "spider",
+  "moth",
+  "creature",
+  "animal",
+  "fish",
+  "crab",
+  "eye",
+  "eyes",
+  "jaw",
+  "jaws",
 ];
 
 const SEARCH_CACHE_MS = 24 * 60 * 60 * 1000;
 const SEARCH_PAGE_SIZE = 20;
-const RECENT_POOL_KEY = "__recent_pool__";
+const RECENT_POOL_KEY = "v2:__recent_pool__";
+const SEARCH_CACHE_DB = "branches-openverse-v2";
+
+interface WorldQuery {
+  query: string;
+  scenery: boolean;
+  photograph: boolean;
+}
 
 interface OpenverseHit {
   id: string;
@@ -157,6 +222,8 @@ interface OpenverseHit {
   url?: string;
   width?: number;
   height?: number;
+  tags?: Array<string | { name?: string }>;
+  scenery?: boolean;
 }
 
 export async function paintLostWorld(
@@ -168,8 +235,12 @@ export async function paintLostWorld(
   const used = new Set<string>();
   const rng = mulberry32(seeds[project.rootId] ?? 1);
   const pool = await loadImagePool(rng, fetchImpl);
-  for (const square of Object.values(project.squares)) {
-    const found = takeFromPool(pool, used, rng);
+  const squares = Object.values(project.squares);
+  const sceneryCap = Math.floor(squares.length / 4);
+  let sceneryUsed = 0;
+  for (const square of squares) {
+    const found = takeFromPool(pool, used, rng, sceneryUsed < sceneryCap);
+    if (found?.scenery) sceneryUsed += 1;
     const downloaded = found ? await downloadOpenverseImage(found.id, fetchImpl) : null;
     const blob = downloaded ?? (await renderLostImage(seeds[square.id] ?? square.number * 997));
     const mime = downloaded?.type || "image/jpeg";
@@ -211,7 +282,7 @@ async function loadImagePool(rng: () => number, fetchImpl: typeof fetch): Promis
   let learned = false;
   for (const query of queries) {
     const found = await cachedSearch(query, fetchImpl);
-    addHits(found.hits);
+    addHits(found.hits.map((hit) => ({ ...hit, scenery: query.scenery })));
     if (found.fresh) learned = true;
   }
   const recent = await readSearchCache(RECENT_POOL_KEY);
@@ -220,10 +291,10 @@ async function loadImagePool(rng: () => number, fetchImpl: typeof fetch): Promis
   return pool;
 }
 
-function pickWorldQueries(rng: () => number): string[] {
+function pickWorldQueries(rng: () => number): WorldQuery[] {
   const prehistoricFirst = rng() < 0.5;
-  const first = prehistoricFirst ? PREHISTORIC_QUERIES : COSMIC_QUERIES;
-  const second = prehistoricFirst ? COSMIC_QUERIES : PREHISTORIC_QUERIES;
+  const first = prehistoricFirst ? PREHISTORIC_CREATURES : COSMIC_CREATURES;
+  const second = prehistoricFirst ? COSMIC_CREATURES : PREHISTORIC_CREATURES;
   const chosen: string[] = [];
   for (let attempt = 0; attempt < 12 && chosen.length < 2; attempt += 1) {
     const query = pickQuery(first, rng);
@@ -236,40 +307,75 @@ function pickWorldQueries(rng: () => number): string[] {
       break;
     }
   }
-  return chosen;
+  const queries = chosen.map((query) => creatureQuery(query));
+  if (queries.length && rng() < 0.25) {
+    queries[queries.length - 1] = { query: pickQuery(SCENERY_QUERIES, rng), scenery: true, photograph: false };
+  }
+  return queries;
+}
+
+function creatureQuery(query: string): WorldQuery {
+  const model = query === "dinosaur model" || query === "dinosaur sculpture";
+  return { query, scenery: false, photograph: !model };
 }
 
 function pickQuery(queries: string[], rng: () => number): string {
   return queries[Math.floor(rng() * queries.length)];
 }
 
-function takeFromPool(pool: OpenverseHit[], used: Set<string>, rng: () => number): OpenverseHit | null {
+function takeFromPool(
+  pool: OpenverseHit[],
+  used: Set<string>,
+  rng: () => number,
+  allowScenery: boolean,
+): OpenverseHit | null {
   const open = pool.filter((hit) => !used.has(hit.id));
-  const large = open.filter((hit) => (hit.width ?? 0) >= 800 || (hit.height ?? 0) >= 800);
-  const choices = large.length ? large : open;
+  const creatures = open.filter((hit) => !hit.scenery && matchesAnimal(hit));
+  const otherCreatures = open.filter((hit) => !hit.scenery);
+  const scenery = allowScenery ? open.filter((hit) => hit.scenery) : [];
+  const group = creatures.length ? creatures : otherCreatures.length ? otherCreatures : scenery;
+  const large = group.filter((hit) => (hit.width ?? 0) >= 800 || (hit.height ?? 0) >= 800);
+  const choices = large.length ? large : group;
   if (!choices.length) return null;
   const hit = choices[Math.floor(rng() * choices.length)];
   used.add(hit.id);
   return hit;
 }
 
+function matchesAnimal(hit: OpenverseHit): boolean {
+  const tags = (hit.tags ?? []).map((tag) => (typeof tag === "string" ? tag : tag.name ?? ""));
+  const text = `${hit.title ?? ""} ${tags.join(" ")}`.toLowerCase();
+  return ANIMAL_TERMS.some((term) => text.includes(term));
+}
+
+function cacheKey(query: WorldQuery): string {
+  return `v2:${query.query}:${query.photograph ? "photo" : "any"}`;
+}
+
 async function cachedSearch(
-  query: string,
+  query: WorldQuery,
   fetchImpl: typeof fetch,
 ): Promise<{ hits: OpenverseHit[]; fresh: boolean }> {
-  const cached = await readSearchCache(query);
+  const key = cacheKey(query);
+  const cached = await readSearchCache(key);
   if (cached && Date.now() - cached.savedAt < SEARCH_CACHE_MS) return { hits: cached.results, fresh: false };
   const fresh = await searchOpenverse(query, fetchImpl);
   if (fresh.length) {
-    await writeSearchCache(query, fresh);
+    await writeSearchCache(key, fresh);
     return { hits: fresh, fresh: true };
   }
   return { hits: cached?.results ?? [], fresh: false };
 }
 
-async function searchOpenverse(query: string, fetchImpl: typeof fetch): Promise<OpenverseHit[]> {
+async function searchOpenverse(query: WorldQuery, fetchImpl: typeof fetch): Promise<OpenverseHit[]> {
   try {
-    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=${SEARCH_PAGE_SIZE}&mature=false`;
+    const params = new URLSearchParams({
+      q: query.query,
+      page_size: String(SEARCH_PAGE_SIZE),
+      mature: "false",
+    });
+    if (query.photograph) params.set("category", "photograph");
+    const url = `https://api.openverse.org/v1/images/?${params.toString()}`;
     const response = await fetchImpl(url);
     if (!response.ok) return [];
     const data = (await response.json()) as { results?: OpenverseHit[] };
@@ -308,7 +414,7 @@ async function writeSearchCache(query: string, results: OpenverseHit[]): Promise
 
 async function openSearchCache() {
   const { openDB } = await import("idb");
-  return openDB("branches-openverse", 1, {
+  return openDB(SEARCH_CACHE_DB, 1, {
     upgrade(database) {
       database.createObjectStore("searches", { keyPath: "query" });
     },

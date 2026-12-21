@@ -51,18 +51,21 @@ describe("Lost World", () => {
     let searches = 0;
     const hits = Array.from({ length: 40 }, (_, index) => ({
       id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-      title: `Image ${index}`,
+      title: `Komodo dragon ${index}`,
       creator: "Keeper",
       license: "by",
       license_version: "2.0",
       foreign_landing_url: "https://example.com/image",
       width: 1200,
       height: 900,
+      tags: [{ name: "lizard" }],
     }));
+    const searchUrls: string[] = [];
     const fetchImpl = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/v1/images/?")) {
         searches += 1;
+        searchUrls.push(url);
         return new Response(JSON.stringify({ results: hits }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       return new Response(new Blob(["fake-image-bytes-that-are-long-enough"], { type: "image/jpeg" }), {
@@ -74,6 +77,8 @@ describe("Lost World", () => {
     const first = await paintLostWorld(project, seeds, fetchImpl);
     expect(searches).toBeGreaterThanOrEqual(2);
     expect(searches).toBeLessThanOrEqual(3);
+    expect(searchUrls.every((url) => url.includes("mature=false") && url.includes("page_size=20"))).toBe(true);
+    expect(searchUrls.filter((url) => /q=(nebula|eclipse|tar(?:\+|%20)pit|volcano)/.test(url)).length).toBeLessThanOrEqual(1);
     expect(first).toHaveLength(squareCount);
     expect(Object.values(project.squares).every((square) => square.credit?.creator === "Keeper")).toBe(true);
     const ids = Object.values(project.squares).map((square) => square.credit?.title);
@@ -95,6 +100,63 @@ describe("Lost World", () => {
     await paintLostWorld(again.project, again.seeds, blocked);
     expect(searches - before).toBeLessThanOrEqual(3);
     expect(Object.values(again.project.squares).every((square) => square.credit?.creator === "Keeper")).toBe(true);
+  });
+
+  it("keeps scenery to a small share and ignores the old search cache", async () => {
+    const { openDB } = await import("idb");
+    const old = await openDB("branches-openverse", 1, {
+      upgrade(database) {
+        database.createObjectStore("searches", { keyPath: "query" });
+      },
+    });
+    await old.put("searches", {
+      query: "__recent_pool__",
+      savedAt: Date.now(),
+      results: [{ id: "11111111-1111-4111-8111-111111111111", title: "Old nebula", creator: "OldScenery", license: "by" }],
+    });
+    old.close();
+
+    const creatureHits = Array.from({ length: 40 }, (_, index) => ({
+      id: `22222222-2222-4222-8222-${String(index).padStart(12, "0")}`,
+      title: `Anglerfish ${index}`,
+      creator: "Keeper",
+      license: "by",
+      tags: [{ name: "fish" }],
+      width: 1200,
+      height: 900,
+    }));
+    const sceneryHits = Array.from({ length: 20 }, (_, index) => ({
+      id: `33333333-3333-4333-8333-${String(index).padStart(12, "0")}`,
+      title: `Empty nebula ${index}`,
+      creator: "Sky",
+      license: "by",
+      width: 1200,
+      height: 900,
+    }));
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/v1/images/?")) {
+        const scenery = /q=(nebula|eclipse|tar(?:\+|%20)pit|volcano)/.test(url);
+        return new Response(JSON.stringify({ results: scenery ? sceneryHits : creatureHits }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(new Blob(["fake-image-bytes-that-are-long-enough"], { type: "image/jpeg" }), {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
+    }) as typeof fetch;
+
+    for (const seed of [11, 18, 27, 64, 90]) {
+      const { project, seeds } = buildLostWorld({ seed, now: 20 + seed });
+      await paintLostWorld(project, seeds, fetchImpl);
+      const squares = Object.values(project.squares);
+      const sceneryCount = squares.filter((square) => square.credit?.creator === "Sky").length;
+      expect(squares.every((square) => square.credit?.creator !== "OldScenery")).toBe(true);
+      expect(sceneryCount).toBeLessThanOrEqual(Math.floor(squares.length / 4));
+      expect(squares.filter((square) => square.credit?.creator === "Keeper").length).toBeGreaterThan(sceneryCount);
+    }
   });
 
   it("names a new file without touching the old one", () => {

@@ -28,7 +28,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: "branches-openverse-pool",
+        cacheId: "branches-creature-photos",
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
         navigateFallback: "index.html",
