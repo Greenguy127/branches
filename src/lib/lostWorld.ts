@@ -119,7 +119,7 @@ export function buildLostWorld(options: { seed?: number; name?: string; now?: nu
   return { project, seeds };
 }
 
-const QUERIES = [
+const PREHISTORIC_QUERIES = [
   "dinosaur skeleton",
   "fossil",
   "tyrannosaurus",
@@ -130,6 +130,10 @@ const QUERIES = [
   "giant insect",
   "deep sea creature",
   "skull cave",
+  "eerie fog forest",
+];
+
+const COSMIC_QUERIES = [
   "nebula",
   "dark galaxy",
   "eclipse",
@@ -137,8 +141,11 @@ const QUERIES = [
   "alien landscape",
   "ancient monolith",
   "tentacle",
-  "eerie fog forest",
 ];
+
+const SEARCH_CACHE_MS = 24 * 60 * 60 * 1000;
+const SEARCH_PAGE_SIZE = 20;
+const RECENT_POOL_KEY = "__recent_pool__";
 
 interface OpenverseHit {
   id: string;
@@ -159,10 +166,10 @@ export async function paintLostWorld(
 ): Promise<MediaRecord[]> {
   const records: MediaRecord[] = [];
   const used = new Set<string>();
-  const cache = new Map<string, OpenverseHit[]>();
   const rng = mulberry32(seeds[project.rootId] ?? 1);
+  const pool = await loadImagePool(rng, fetchImpl);
   for (const square of Object.values(project.squares)) {
-    const found = await findOpenverseImage(rng, used, cache, fetchImpl);
+    const found = takeFromPool(pool, used, rng);
     const downloaded = found ? await downloadOpenverseImage(found.id, fetchImpl) : null;
     const blob = downloaded ?? (await renderLostImage(seeds[square.id] ?? square.number * 997));
     const mime = downloaded?.type || "image/jpeg";
@@ -185,38 +192,84 @@ export async function paintLostWorld(
       mime,
       name: square.media.name,
     });
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return records;
 }
 
-async function findOpenverseImage(
-  rng: () => number,
-  used: Set<string>,
-  cache: Map<string, OpenverseHit[]>,
-  fetchImpl: typeof fetch,
-): Promise<OpenverseHit | null> {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const query = QUERIES[Math.floor(rng() * QUERIES.length)];
-    let hits = cache.get(query);
-    if (!hits) {
-      hits = await searchOpenverse(query, fetchImpl);
-      cache.set(query, hits);
+async function loadImagePool(rng: () => number, fetchImpl: typeof fetch): Promise<OpenverseHit[]> {
+  const queries = pickWorldQueries(rng);
+  const pool: OpenverseHit[] = [];
+  const seen = new Set<string>();
+  const addHits = (hits: OpenverseHit[]) => {
+    for (const hit of hits) {
+      if (seen.has(hit.id)) continue;
+      seen.add(hit.id);
+      pool.push(hit);
     }
-    const open = hits.filter((hit) => !used.has(hit.id));
-    const large = open.filter((hit) => (hit.width ?? 0) >= 800 || (hit.height ?? 0) >= 800);
-    const pool = large.length ? large : open;
-    if (!pool.length) continue;
-    const hit = pool[Math.floor(rng() * pool.length)];
-    used.add(hit.id);
-    return hit;
+  };
+  let learned = false;
+  for (const query of queries) {
+    const found = await cachedSearch(query, fetchImpl);
+    addHits(found.hits);
+    if (found.fresh) learned = true;
   }
-  return null;
+  const recent = await readSearchCache(RECENT_POOL_KEY);
+  if (recent && Date.now() - recent.savedAt < SEARCH_CACHE_MS) addHits(recent.results);
+  if (learned && pool.length) await writeSearchCache(RECENT_POOL_KEY, pool);
+  return pool;
+}
+
+function pickWorldQueries(rng: () => number): string[] {
+  const prehistoricFirst = rng() < 0.5;
+  const first = prehistoricFirst ? PREHISTORIC_QUERIES : COSMIC_QUERIES;
+  const second = prehistoricFirst ? COSMIC_QUERIES : PREHISTORIC_QUERIES;
+  const chosen: string[] = [];
+  for (let attempt = 0; attempt < 12 && chosen.length < 2; attempt += 1) {
+    const query = pickQuery(first, rng);
+    if (!chosen.includes(query)) chosen.push(query);
+  }
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const query = pickQuery(second, rng);
+    if (!chosen.includes(query)) {
+      chosen.push(query);
+      break;
+    }
+  }
+  return chosen;
+}
+
+function pickQuery(queries: string[], rng: () => number): string {
+  return queries[Math.floor(rng() * queries.length)];
+}
+
+function takeFromPool(pool: OpenverseHit[], used: Set<string>, rng: () => number): OpenverseHit | null {
+  const open = pool.filter((hit) => !used.has(hit.id));
+  const large = open.filter((hit) => (hit.width ?? 0) >= 800 || (hit.height ?? 0) >= 800);
+  const choices = large.length ? large : open;
+  if (!choices.length) return null;
+  const hit = choices[Math.floor(rng() * choices.length)];
+  used.add(hit.id);
+  return hit;
+}
+
+async function cachedSearch(
+  query: string,
+  fetchImpl: typeof fetch,
+): Promise<{ hits: OpenverseHit[]; fresh: boolean }> {
+  const cached = await readSearchCache(query);
+  if (cached && Date.now() - cached.savedAt < SEARCH_CACHE_MS) return { hits: cached.results, fresh: false };
+  const fresh = await searchOpenverse(query, fetchImpl);
+  if (fresh.length) {
+    await writeSearchCache(query, fresh);
+    return { hits: fresh, fresh: true };
+  }
+  return { hits: cached?.results ?? [], fresh: false };
 }
 
 async function searchOpenverse(query: string, fetchImpl: typeof fetch): Promise<OpenverseHit[]> {
   try {
-    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=20&mature=false`;
+    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=${SEARCH_PAGE_SIZE}&mature=false`;
     const response = await fetchImpl(url);
     if (!response.ok) return [];
     const data = (await response.json()) as { results?: OpenverseHit[] };
@@ -224,6 +277,42 @@ async function searchOpenverse(query: string, fetchImpl: typeof fetch): Promise<
   } catch {
     return [];
   }
+}
+
+interface SearchCacheRow {
+  query: string;
+  savedAt: number;
+  results: OpenverseHit[];
+}
+
+async function readSearchCache(query: string): Promise<SearchCacheRow | null> {
+  try {
+    const db = await openSearchCache();
+    const row = await db.get("searches", query);
+    db.close();
+    return row ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSearchCache(query: string, results: OpenverseHit[]): Promise<void> {
+  try {
+    const db = await openSearchCache();
+    await db.put("searches", { query, savedAt: Date.now(), results });
+    db.close();
+  } catch {
+    /* A missing cache should not stop the world from being created. */
+  }
+}
+
+async function openSearchCache() {
+  const { openDB } = await import("idb");
+  return openDB("branches-openverse", 1, {
+    upgrade(database) {
+      database.createObjectStore("searches", { keyPath: "query" });
+    },
+  });
 }
 
 async function downloadOpenverseImage(id: string, fetchImpl: typeof fetch): Promise<Blob | null> {

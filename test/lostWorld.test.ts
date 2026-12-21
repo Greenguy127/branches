@@ -1,5 +1,6 @@
+import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
-import { buildLostWorld, LOST_WORLD_MAX, LOST_WORLD_MIN, lostWorldName } from "../src/lib/lostWorld";
+import { buildLostWorld, LOST_WORLD_MAX, LOST_WORLD_MIN, lostWorldName, paintLostWorld } from "../src/lib/lostWorld";
 import { branchDesignation, collectSubtree, createProject, parseProject, serializeProject } from "../src/lib/tree";
 import { buildViewerHtml, toViewerSquares } from "../src/lib/viewerHtml";
 
@@ -42,6 +43,58 @@ describe("Lost World", () => {
     });
     expect(html).not.toMatch(/Branch \d+ of \d+/);
     expect(html).toContain(restored.squares[restored.rootId].label);
+  });
+
+  it("uses a few pooled searches and reuses the cache when search is blocked", async () => {
+    const { project, seeds } = buildLostWorld({ seed: 3, now: 8 });
+    const squareCount = Object.keys(project.squares).length;
+    let searches = 0;
+    const hits = Array.from({ length: 40 }, (_, index) => ({
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      title: `Image ${index}`,
+      creator: "Keeper",
+      license: "by",
+      license_version: "2.0",
+      foreign_landing_url: "https://example.com/image",
+      width: 1200,
+      height: 900,
+    }));
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/v1/images/?")) {
+        searches += 1;
+        return new Response(JSON.stringify({ results: hits }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(new Blob(["fake-image-bytes-that-are-long-enough"], { type: "image/jpeg" }), {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
+    }) as typeof fetch;
+
+    const first = await paintLostWorld(project, seeds, fetchImpl);
+    expect(searches).toBeGreaterThanOrEqual(2);
+    expect(searches).toBeLessThanOrEqual(3);
+    expect(first).toHaveLength(squareCount);
+    expect(Object.values(project.squares).every((square) => square.credit?.creator === "Keeper")).toBe(true);
+    const ids = Object.values(project.squares).map((square) => square.credit?.title);
+    expect(new Set(ids).size).toBe(squareCount);
+
+    const again = buildLostWorld({ seed: 4, now: 9 });
+    const blocked = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/v1/images/?")) {
+        searches += 1;
+        return new Response("nope", { status: 429 });
+      }
+      return new Response(new Blob(["fake-image-bytes-that-are-long-enough"], { type: "image/jpeg" }), {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
+    }) as typeof fetch;
+    const before = searches;
+    await paintLostWorld(again.project, again.seeds, blocked);
+    expect(searches - before).toBeLessThanOrEqual(3);
+    expect(Object.values(again.project.squares).every((square) => square.credit?.creator === "Keeper")).toBe(true);
   });
 
   it("names a new file without touching the old one", () => {
